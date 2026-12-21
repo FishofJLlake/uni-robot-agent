@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <strong>uni-robot-agent</strong> is an open-source harness for robot-use agents, with Codex and Claude Code runtimes.
+  <strong>uni-robot-agent</strong> is an open-source harness for robot-use agents, with Codex and Claude Code runtimes.<br>
+  This pioneering research powered&nbsp;by&nbsp;<a href="https://www.naturewill.com/"><strong>Nature&nbsp;Will</strong></a>.
 </p>
 
 <p align="center">
