@@ -298,12 +298,6 @@ act automatically and must remain isolated until its recovery behavior is
 corrected. These guards
 are CPU-validated and have not been commissioned on hardware.
 
-Integration-local CPU regression (no CAN, SDK or model access):
-
-```bash
-python -m pytest -q uni_robot_agent/integrations/piper_x/tests/test_motor_health.py
-```
-
 `robot.json.motion_validation` selects the native preflight contract. Its
 default, `collision`, preserves the commissioned swept-volume checks and
 geometry requirements. Existing installations need no configuration change.
@@ -557,10 +551,11 @@ reconciliation without replay, partial/unknown outcomes, camera loss and
 lifecycle stopping. They cannot establish physical clearance, calibration
 accuracy, CAN timing or task success.
 
-From a source checkout with the `piper_x` extra and pytest installed:
+Keep local regression suites in the ignored `tests/` directory at the project
+root or under `uni_robot_agent/integrations/piper_x/`. To check tool composition
+from a fresh source checkout, run:
 
 ```bash
-PYTHONPATH=.:tests python -m pytest tests/test_piper_x*.py
 PYTHONPATH=. python scripts/validation/tool_composition.py
 ```
 
