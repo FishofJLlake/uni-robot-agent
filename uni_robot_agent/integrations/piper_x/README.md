@@ -109,6 +109,46 @@ sharing a principal name. An `estop` without an explicit device selection acts
 only on that credential's allowed devices. Native aggregate health details are
 omitted for device-scoped credentials.
 
+### Review fixed-board captures offline
+
+Use the Piper-X extra with OpenCV 4.x to compare wrist and overhead camera
+estimates before commissioning. This file-only command reads saved views and
+writes a new JSON report. It opens no device connections and leaves the
+deployment manifest unchanged.
+
+```bash
+python -m uni_robot_agent.integrations.piper_x.offline.fixed_board \
+  --left captures/left --right captures/right --out review.json \
+  --squares 4 5 --square-m 0.040 --marker-m 0.030
+```
+
+Each arm directory contains one subdirectory per view. Save the synchronized,
+rectified images as `top.png` and `left.png` or `right.png`. In `capture.npz`,
+provide numeric 3×3 intrinsics `K_top` and `K_left` or `K_right` (`K_wrist` is
+also accepted), and `flange` as xyz in metres followed by a unit xyzw
+quaternion in the arm base frame. The example uses a 4×5 ChArUco target
+with the `DICT_4X4_50` dictionary. For consistent coverage, require at least
+ten markers and twelve ChArUco corners in both images. On the default 4×5
+target this requires the entire pattern. A corner reprojection error above
+`--max-reprojection-px` (default 2 pixels) in either image excludes the pair.
+Directories without `capture.npz` are skipped.
+
+Keep the board fixed within each arm session and the overhead camera fixed
+across both sessions. Provide at least three complete views per arm with
+rotations about two or more independent axes. To screen out near-single-axis
+captures, the second singular value of the rotation vectors relative to the
+first view, divided by the square root of the view count, must reach 0.01 rad.
+The report uses `T_left_from_right = T_left_top @ inverse(T_right_top)`
+to map right-base coordinates into the left base. Wrist transforms map camera
+coordinates into flange coordinates.
+
+The solver ranks five OpenCV hand-eye methods by the 3D RMS distance of each
+board corner from its mean position across views (`wrist_corner_rms_mm`).
+It reports board-origin spread separately as `wrist_rms_mm`. These metrics
+and the overhead corner residual use the fitted views.
+Validate accuracy on independent measurements and reconcile flange and
+grasp-site frames before using any estimate for commissioning.
+
 ## Start an episode
 
 Run each Body in its own native-runtime terminal; these instance names match
@@ -257,12 +297,6 @@ command on reconnect. An unrelated ROS controller sharing the hardware can still
 act automatically and must remain isolated until its recovery behavior is
 corrected. These guards
 are CPU-validated and have not been commissioned on hardware.
-
-Integration-local CPU regression (no CAN, SDK or model access):
-
-```bash
-python -m pytest -q uni_robot_agent/integrations/piper_x/tests/test_motor_health.py
-```
 
 `robot.json.motion_validation` selects the native preflight contract. Its
 default, `collision`, preserves the commissioned swept-volume checks and
@@ -426,6 +460,13 @@ Native settling now uses its independent configuration in both validation
 profiles. Collision-mode installations that used the strictest motion profile
 for native completion should explicitly set their desired settle tolerances.
 
+For each arm, the first group command in `command_trace` includes `start_evidence`.
+It records the planning feedback, the first path knot in radians, the preflight
+recheck and the feedback used before dispatch. The `arrival` entry includes the
+last feedback used for settling. The samples retain their original timestamps
+and the controller's target-reached flag when available. They do not establish
+which target the controller accepted. No extra device reads are performed.
+
 A fully open target waits for measured calibrated opening within tolerance
 through the same confirmation interval. Closing and intermediate targets retain
 tool-side opening feedback. A truncated path that has only submitted an
@@ -441,6 +482,15 @@ lifetime. Drift exceeding a settle threshold produces `deviation_warning` in
 the report. Native tracking, collision, freshness and stopping checks continue
 throughout the operation. Interrupted operations retain their hold evidence in
 receipts and shared gripper feedback.
+
+The SDK writer checks each CAN frame submitted through the SDK connection.
+It verifies that the corresponding host bus write returned successfully
+even when the SDK catches a send error. An unconfirmed write interrupts the batch before the next
+target frame or gripper command. The native group-stop path then handles the
+uncertain outcome without retrying the original target. The same check applies
+to measured-position holds. A host write receipt does not attest to delivery,
+controller acceptance, or arrival at the target. No commissioning thresholds
+or recovery permissions change.
 
 SocketCAN feedback uses kernel RX timestamps converted to the host monotonic
 clock. The background receiver and the caller drain the same nonblocking socket
@@ -501,10 +551,11 @@ reconciliation without replay, partial/unknown outcomes, camera loss and
 lifecycle stopping. They cannot establish physical clearance, calibration
 accuracy, CAN timing or task success.
 
-From a source checkout with the `piper_x` extra and pytest installed:
+Keep local regression suites in the ignored `tests/` directory at the project
+root or under `uni_robot_agent/integrations/piper_x/`. To check tool composition
+from a fresh source checkout, run:
 
 ```bash
-PYTHONPATH=.:tests python -m pytest tests/test_piper_x*.py
 PYTHONPATH=. python scripts/validation/tool_composition.py
 ```
 

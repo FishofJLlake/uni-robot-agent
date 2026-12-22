@@ -1,0 +1,2 @@
+# Keep Piper-X regression fixtures and tests local to the checkout.
+/tests/
