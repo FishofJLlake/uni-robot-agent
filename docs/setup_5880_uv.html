@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>uni-robot-agent 5880 边缘服务器 uv 环境搭建与验证指南</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --green-border: #a7f3d0;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --red-border: #fecaca;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --sidebar-w: 270px;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #1f2937;
+      --border-strong: #334155;
+      --text: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-soft: rgba(37, 99, 235, 0.16);
+      --accent-border: rgba(96, 165, 250, 0.35);
+      --green: #34d399;
+      --green-soft: rgba(5, 150, 105, 0.16);
+      --green-border: rgba(52, 211, 153, 0.35);
+      --amber: #fbbf24;
+      --amber-soft: rgba(217, 119, 6, 0.16);
+      --amber-border: rgba(251, 191, 36, 0.35);
+      --red: #f87171;
+      --red-soft: rgba(220, 38, 38, 0.16);
+      --red-border: rgba(248, 113, 113, 0.35);
+      --code-bg: #020617;
+      --code-text: #e2e8f0;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      font-size: 14.5px;
+    }
+    .layout { display: flex; min-height: 100vh; }
+    .sidebar {
+      width: var(--sidebar-w);
+      position: fixed;
+      top: 0; left: 0; bottom: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px 16px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .brand { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .brand-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    .brand h1 { margin: 0; font-size: 16.5px; line-height: 1.35; }
+    .brand p { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
+    .toc-nav { display: flex; flex-direction: column; gap: 3px; }
+    .toc-nav a {
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 13px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      border-left: 3px solid transparent;
+    }
+    .toc-nav a:hover { background: var(--surface-alt); color: var(--text); }
+    .toc-nav a.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+      border-left-color: var(--accent);
+    }
+    .sidebar-footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
+    .theme-btn {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .main { margin-left: var(--sidebar-w); flex: 1; padding: 34px 42px 72px; max-width: calc(100% - var(--sidebar-w)); }
+    .container { max-width: 1020px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, var(--surface) 0%, var(--accent-soft) 100%);
+      border: 1px solid var(--accent-border);
+      border-radius: 16px;
+      padding: 28px 32px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow-sm);
+    }
+    .hero h1 { margin: 8px 0 10px; font-size: 27px; }
+    .hero p { margin: 0; color: var(--text-secondary); }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-secondary);
+    }
+    .pill.green { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+    .pill.blue { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+    .pill.amber { background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber); }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 18px; }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .stat-label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+    .stat-value { font-size: 18px; font-weight: 800; margin: 4px 0 2px; }
+    .stat-desc { font-size: 12px; color: var(--text-secondary); }
+    section { margin-top: 38px; scroll-margin-top: 24px; }
+    h2 {
+      font-size: 20px;
+      font-weight: 800;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--border);
+      margin: 0 0 14px;
+    }
+    h3 { font-size: 16px; font-weight: 700; margin: 20px 0 8px; }
+    p, li { color: var(--text-secondary); }
+    strong { color: var(--text); }
+    code {
+      font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      font-size: 12.8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: var(--accent);
+    }
+    .code-wrap { margin: 12px 0 16px; }
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #1e293b;
+      color: #cbd5e1;
+      padding: 6px 12px;
+      border-radius: 10px 10px 0 0;
+      font-size: 12px;
+      font-family: "JetBrains Mono", Consolas, monospace;
+    }
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 5px;
+      padding: 2px 9px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.2); }
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      background: var(--code-bg);
+      color: var(--code-text);
+      border-radius: 0 0 10px 10px;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      font-size: 12.6px;
+      line-height: 1.55;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      margin: 12px 0 18px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--surface-alt); color: var(--text); font-weight: 700; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    .callout {
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin: 14px 0;
+      border: 1px solid;
+    }
+    .callout-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+    .callout.info { background: var(--accent-soft); border-color: var(--accent-border); }
+    .callout.info .callout-title { color: var(--accent); }
+    .callout.success { background: var(--green-soft); border-color: var(--green-border); }
+    .callout.success .callout-title { color: var(--green); }
+    .callout.warn { background: var(--amber-soft); border-color: var(--amber-border); }
+    .callout.warn .callout-title { color: var(--amber); }
+    .callout.danger { background: var(--red-soft); border-color: var(--red-border); }
+    .callout.danger .callout-title { color: var(--red); }
+    @media (max-width: 900px) {
+      .sidebar { position: static; width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
+      .layout { flex-direction: column; }
+      .main { margin-left: 0; max-width: 100%; padding: 20px 16px 48px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-tag">uni-robot-agent · v0.2.0</span>
+        <h1>5880 边缘服务器<br /><code>uv</code> 环境搭建指南</h1>
+        <p>实测日期：2026-12-24</p>
+      </div>
+      <nav class="toc-nav" id="toc">
+        <a href="#sec-env">1. 5880 服务器环境概览</a>
+        <a href="#sec-ssh">2. SSH 免密登录配置</a>
+        <a href="#sec-sync">3. 项目代码同步（排除缓存）</a>
+        <a href="#sec-uv">4. 安装 uv 与配置镜像源</a>
+        <a href="#sec-venv">5. 创建 Python 3.11 环境与安装依赖</a>
+        <a href="#sec-verify">6. 基础验证与实测输出</a>
+        <a href="#sec-optional">7. 可选扩展依赖与运行环境变量</a>
+        <a href="#sec-faq">8. 常见问题排查（FAQ）</a>
+      </nav>
+      <div class="sidebar-footer">
+        <button class="theme-btn" id="themeToggle" onclick="toggleTheme()">🌙 切换深色模式</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="container">
+        <header class="hero">
+          <div class="pills">
+            <span class="pill blue">目标主机：oem@10.102.114.77</span>
+            <span class="pill green">uv 0.11.30 · CPython 3.11.15</span>
+            <span class="pill amber">Ubuntu 20.04.6 LTS · RTX 5880 Ada</span>
+          </div>
+          <h1>uni-robot-agent 在 5880 服务器的部署与 <code>uv</code> 环境搭建</h1>
+          <p>本文档记录将本地 <code>D:\Code\uni-robot-agent</code> 同步至远程边缘侧 5880 服务器（<code>/data/code/lxy/uni-robot-agent</code>），使用 <code>uv</code> 独立管理 Python 3.11 虚拟环境与核心依赖，并完成离线诊断与组件校验的完整可复现流程。</p>
+
+          <div class="grid-4">
+            <div class="stat-card">
+              <div class="stat-label">GPU / 显存</div>
+              <div class="stat-value">RTX 5880 Ada</div>
+              <div class="stat-desc">49,140 MiB · Driver 570.133.07</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">CPU / 内存</div>
+              <div class="stat-value">32 核 / 125 GiB</div>
+              <div class="stat-desc">可用内存 119 GiB · Swap 30 GiB</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">/data 存储空间</div>
+              <div class="stat-value">5.7 TB 可用</div>
+              <div class="stat-desc">总计 7.3 TB（已用 18%）</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">验证状态</div>
+              <div class="stat-value" style="color:var(--green);">全部通过 ✓</div>
+              <div class="stat-desc">doctor 23 ok / 0 fail · 8/8 单测通过</div>
+            </div>
+          </div>
+        </header>
+
+        <section id="sec-env">
+          <h2>1. 5880 服务器环境概览</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>项目</th><th>实测值</th><th>说明</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>主机地址 / 用户</td><td><code>oem@10.102.114.77</code></td><td>局域网边缘侧服务器</td></tr>
+                <tr><td>远端项目目录</td><td><code>/data/code/lxy/uni-robot-agent</code></td><td>独立工作目录，位于 <code>/data</code> 大容量盘</td></tr>
+                <tr><td>操作系统</td><td>Ubuntu 20.04.6 LTS (Focal Fossa), x86_64</td><td>Kernel <code>5.15.0-139-generic</code></td></tr>
+                <tr><td>系统默认 Python</td><td><code>Python 3.8.10</code></td><td>不满足 <code>pyproject.toml</code> 的 <code>&gt;=3.11</code> 要求，必须由 <code>uv</code> 单独提供 Python 3.11+</td></tr>
+                <tr><td><code>uv</code> 与受管 Python</td><td><code>uv 0.11.30</code> / <code>CPython 3.11.15</code></td><td>位于 <code>~/.local/bin/uv</code> 与 <code>~/.local/share/uv/python/</code></td></tr>
+                <tr><td>网络与源连通性</td><td>PyPI 与清华源均返回 HTTP 200</td><td>默认优先清华源加速，回退官方 PyPI 获取固定版本 SDK wheel</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout info">
+            <div class="callout-title">环境隔离说明</div>
+            <p style="margin:0;">系统自带 <code>/usr/bin/python3</code> 为 <code>3.8.10</code>，切勿修改系统 Python 以免影响 Ubuntu 与已有 ROS/驱动脚本。本方案使用 <code>uv</code> 在用户目录安装独立 <code>CPython 3.11.15</code>，并在项目根目录创建隔离虚拟环境 <code>.venv</code>。</p>
+          </div>
+        </section>
+
+        <section id="sec-ssh">
+          <h2>2. SSH 免密登录配置</h2>
+          <p>在本地 Windows（PowerShell）生成 Ed25519 密钥并将公钥追加到 5880 服务器的 <code>~/.ssh/authorized_keys</code> 中：</p>
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell（本地开发机）</span><button class="copy-btn" onclick="copyCode(this)">复制</button></div>
+            <pre><code># 1. 若尚无密钥，生成 Ed25519 密钥对（空口令用于自动化同步）
+ssh-keygen -t ed25519 -N '""' -f C:\Users\&lt;USERNAME&gt;\.ssh\id_ed25519
+
+# 2. 查看公钥内容
+Get-Content C:\Users\&lt;USERNAME&gt;\.ssh\id_ed25519.pub
+
+# 3. 首次登录时输入 &lt;SSH_PASSWORD&gt; 并写入 authorized_keys
+$pub = (Get-Content -Raw C:\Users\&lt;USERNAME&gt;\.ssh\id_ed25519.pub).Trim()
+ssh -o StrictHostKeyChecking=accept-new oem@10.102.114.77 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF '$pub' ~/.ssh/authorized_keys || echo '$pub' >> ~/.ssh/authorized_keys"
+
+# 4. 验证免密登录
+ssh -o BatchMode=yes oem@10.102.114.77 "hostname && whoami"</code></pre>
+          </div>
+          <div class="callout warn">
+            <div class="callout-title">安全提示</div>
+            <p style="margin:0;">切勿将真实 SSH 密码（此处以 <code>&lt;SSH_PASSWORD&gt;</code> 占位）、私钥文件或 API Key 提交到 Git 仓库或写入持久化脚本中。</p>
+          </div>
+        </section>
+
+        <section id="sec-sync">
+          <h2>3. 项目代码同步（排除缓存与临时文件）</h2>
+          <p>使用 Windows 自带 <code>tar</code> 打包并排除 <code>.git</code>、<code>.venv</code>、<code>__pycache__</code>、日志、运行产物与构建缓存，再通过 <code>scp</code> 上传解压：</p>
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell（本地 → 5880）</span><button class="copy-btn" onclick="copyCode(this)">复制</button></div>
+            <pre><code>tar --exclude=.git --exclude=.venv --exclude=__pycache__ --exclude=*.pyc `
+    --exclude=runs --exclude=outputs --exclude=logs `
+    --exclude=dist --exclude=build --exclude=*.egg-info --exclude=.pytest_cache `
+    -czf $env:TEMP\uni-robot-agent.tar.gz -C D:\Code\uni-robot-agent .
+
+scp -o BatchMode=yes $env:TEMP\uni-robot-agent.tar.gz oem@10.102.114.77:/tmp/uni-robot-agent.tar.gz
+
+ssh -o BatchMode=yes oem@10.102.114.77 "mkdir -p /data/code/lxy/uni-robot-agent && tar -xzf /tmp/uni-robot-agent.tar.gz -C /data/code/lxy/uni-robot-agent && rm -f /tmp/uni-robot-agent.tar.gz"
+
+Remove-Item -Force $env:TEMP\uni-robot-agent.tar.gz</code></pre>
+          </div>
+          <p>如需从 5880 回传变更到本地，在远端以相同排除规则打包并通过 <code>scp</code> 拉回解压至 <code>D:\Code\uni-robot-agent</code>，随后运行 <code>git status</code> 和 <code>git diff</code> 复核变更。</p>
+        </section>
+
+        <section id="sec-uv">
+          <h2>4. 安装 <code>uv</code> 与配置镜像源</h2>
+          <div class="code-wrap">
+            <div class="code-header"><span>Bash（5880 服务器）</span><button class="copy-btn" onclick="copyCode(this)">复制</button></div>
+            <pre><code># 安装 uv（若尚未安装）
+if ! command -v uv >/dev/null 2>&1; then
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+fi
+
+# 加入当前会话 PATH（建议同步写入 ~/.bashrc）
+export PATH="$HOME/.local/bin:$PATH"
+uv --version
+# 实测输出：uv 0.11.30 (x86_64-unknown-linux-gnu)
+
+# 检查已安装的 Python 版本
+uv python list --only-installed
+# 若无 3.11+，可执行：uv python install 3.11</code></pre>
+          </div>
+          <h3>国内镜像源策略</h3>
+          <p>项目 <code>pyproject.toml</code> 固定了 <code>openai-codex==0.147.0</code> 与 <code>claude-agent-sdk==0.2.165</code>。为兼顾下载速度与固定版本兼容性，推荐在安装时将清华源设为默认源，并保留官方 PyPI 作为回退索引：</p>
+          <div class="code-wrap">
+            <div class="code-header"><span>镜像源环境变量（按需加入 ~/.bashrc）</span><button class="copy-btn" onclick="copyCode(this)">复制</button></div>
+            <pre><code>export UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
+# 若所在网络无法直连 GitHub 下载 Python 预编译包，可额外指定 Python 镜像：
+# export UV_PYTHON_INSTALL_MIRROR="https://mirror.nju.edu.cn/github-release/indygreg/python-build-standalone/"
+# 当 ~/.local/cache 与 /data 位于不同文件系统时，可消除 hardlink 警告：
+export UV_LINK_MODE="copy"</code></pre>
+          </div>
+        </section>
+
+        <section id="sec-venv">
+          <h2>5. 创建 Python 3.11 虚拟环境与安装核心依赖</h2>
+          <div class="code-wrap">
+            <div class="code-header"><span>Bash（5880 服务器）</span><button class="copy-btn" onclick="copyCode(this)">复制</button></div>
+            <pre><code>cd /data/code/lxy/uni-robot-agent
+
+# 1. 创建 Python 3.11 虚拟环境
+uv venv --python 3.11 .venv
+
+# 2. 以可编辑模式安装本项目及核心依赖
+uv pip install --python .venv/bin/python -e . \
+  --default-index https://pypi.tuna.tsinghua.edu.cn/simple \
+  --extra-index-url https://pypi.org/simple \
+  --index-strategy unsafe-best-match</code></pre>
+          </div>
+          <p>实测共解析并安装 <strong>55 个包</strong>（下载耗时约 58s，安装耗时 194ms），核心版本如下：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>依赖包</th><th>实测安装版本</th><th>用途</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>uni-robot-agent</code></td><td><code>0.2.0</code> (editable)</td><td>主包与 CLI 入口</td></tr>
+                <tr><td><code>fastapi</code> / <code>uvicorn</code></td><td><code>0.168.4</code> / <code>0.58.0</code></td><td>HTTP 环境服务、模型网关、Web 监控控制台</td></tr>
+                <tr><td><code>pydantic</code> / <code>jsonschema</code></td><td><code>2.14.4</code> / <code>4.26.0</code></td><td>强类型协议契约与工具 Schema 校验</td></tr>
+                <tr><td><code>httpx</code></td><td><code>0.29.0</code></td><td>服务间异步/同步 HTTP 传输层</td></tr>
+                <tr><td><code>numpy</code> / <code>pillow</code></td><td><code>2.4.6</code> / <code>13.0.0</code></td><td>图像、深度与位姿数学运算</td></tr>
+                <tr><td><code>rich</code> / <code>textual</code></td><td><code>15.0.0</code> / <code>8.2.8</code></td><td>控制台渲染与 TUI 交互界面</td></tr>
+                <tr><td><code>openai-codex</code></td><td><code>0.147.0</code></td><td>Codex 规划器后端（含 <code>openai-codex-cli-bin</code>）</td></tr>
+                <tr><td><code>claude-agent-sdk</code></td><td><code>0.2.165</code></td><td>Claude Agent SDK 规划器后端</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-verify">
+          <h2>6. 基础验证与实测输出</h2>
+          <p>所有验证命令均在 5880 服务器的 <code>.venv</code> 环境中执行：</p>
+          <div class="code-wrap">
+            <div class="code-header"><span>验证命令清单</span><button class="copy-btn" onclick="copyCode(this)">复制</button></div>
+            <pre><code>cd /data/code/lxy/uni-robot-agent
+.venv/bin/uni-robot-agent --version
+.venv/bin/uni-robot-agent --help
+.venv/bin/uni-robot-agent doctor
+.venv/bin/uni-robot-agent doctor --json
+PYTHONPATH=. .venv/bin/python scripts/validation/tool_composition.py</code></pre>
+          </div>
+          <div class="callout success">
+            <div class="callout-title">实测结果摘要（2026-12-24）</div>
+            <ul style="margin:0;">
+              <li><code>uni-robot-agent --version</code> → <code>uni-robot-agent 0.2.0</code>（退出码 0）</li>
+              <li><code>uni-robot-agent doctor</code> → <code>doctor: 23 ok, 4 warnings, 0 failures, 2 skipped</code>（退出码 0；4 个 warning 为可选环境变量 <code>UNI_ROBOT_AGENT_API_KEY</code> / <code>PROVIDER_URL</code> / <code>ENV_URL</code> / <code>SKILLS_DIR</code> 尚未设置，2 个 skip 为可选外部二进制 <code>opencode</code> / <code>gemini</code>）</li>
+              <li><code>scripts/validation/tool_composition.py</code> → <code>Ran 8 tests in 0.422s — OK</code>（退出码 0）</li>
+            </ul>
+          </div>
+          <p>重要提醒：使用 <code>uv run</code> 运行脚本时请加 <code>--no-sync</code>（例如 <code>uv run --no-sync uni-robot-agent doctor</code>），或者直接调用 <code>.venv/bin/uni-robot-agent</code> / <code>.venv/bin/python</code>，避免 <code>uv</code> 重复尝试重新解析或修改已安装环境。</p>
+        </section>
+
+        <section id="sec-optional">
+          <h2>7. 可选扩展依赖与运行环境变量</h2>
+          <p>后续按需安装可选依赖组（请根据目标集成选择，离线验证和 Mock 联调无需安装）：</p>
+          <div class="code-wrap">
+            <div class="code-header"><span>可选 extras 与环境变量示例</span><button class="copy-btn" onclick="copyCode(this)">复制</button></div>
+            <pre><code># 按需安装可选依赖组
+uv pip install --python .venv/bin/python -e ".[benchmarks]"
+uv pip install --python .venv/bin/python -e ".[xpolicylab]"
+uv pip install --python .venv/bin/python -e ".[dev]"
+
+# 运行大模型 Agent Episode 前再配置以下环境变量（勿写入 Git 仓库）
+export UNI_ROBOT_AGENT_API_KEY="&lt;YOUR_MODEL_API_KEY&gt;"
+export UNI_ROBOT_AGENT_PROVIDER_URL="https://dashscope.aliyuncs.com/compatible-mode/v1"
+export UNI_ROBOT_AGENT_ENV_URL="http://127.0.0.1:18770"</code></pre>
+          </div>
+        </section>
+
+        <section id="sec-faq">
+          <h2>8. 常见问题排查（FAQ）</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>现象</th><th>原因分析</th><th>处理方式</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>Failed to hardlink files; falling back to full copy</code></td>
+                  <td><code>uv</code> 缓存位于 <code>/home/oem/.cache/uv</code>（NVMe），项目 <code>.venv</code> 位于 <code>/data</code>（HDD），跨文件系统无法硬链接。</td>
+                  <td>无功能影响；设置 <code>export UV_LINK_MODE=copy</code> 即可消除警告。</td>
+                </tr>
+                <tr>
+                  <td>默认镜像源找不到 <code>openai-codex==0.147.0</code> 或 <code>claude-agent-sdk==0.2.165</code></td>
+                  <td>部分国内镜像同步延迟或未缓存最新平台 wheel。</td>
+                  <td>添加 <code>--extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match</code>。</td>
+                </tr>
+                <tr>
+                  <td>下载 <code>openai-codex-cli-bin</code> (114 MiB) / <code>claude-agent-sdk</code> (103 MiB) 耗时较长</td>
+                  <td>两个规划器 SDK 自带二进制运行时，体积较大。</td>
+                  <td>保持网络稳定耐心等待约 1 分钟；如重复创建环境可复用 <code>~/.cache/uv</code> 缓存。</td>
+                </tr>
+                <tr>
+                  <td><code>python3</code> 显示为 <code>3.8.10</code></td>
+                  <td>Ubuntu 20.04 系统默认 Python 版本较低。</td>
+                  <td>始终使用 <code>.venv/bin/python</code>、<code>source .venv/bin/activate</code> 或 <code>uv run --no-sync</code>。</td>
+                </tr>
+                <tr>
+                  <td>局域网无法访问 Web 监控端口（如 <code>8765</code>）</td>
+                  <td>默认监听 <code>127.0.0.1</code> 仅允许本机访问，或服务器防火墙拦截端口。</td>
+                  <td>启动时显式指定 <code>--host 0.0.0.0 --port 8765</code>；检查 <code>sudo ufw status</code> 或 <code>ss -ltnp | grep 8765</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>doctor</code> 提示 <code>env:UNI_ROBOT_AGENT_API_KEY unset</code>（WARN）</td>
+                  <td>离线部署尚未配置模型 API Key。</td>
+                  <td>离线诊断与 Mock 测试可忽略；接入云端或本地模型服务前通过环境变量注入即可。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script>
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isDark = root.getAttribute("data-theme") === "dark";
+      root.setAttribute("data-theme", isDark ? "light" : "dark");
+      document.getElementById("themeToggle").textContent = isDark ? "🌙 切换深色模式" : "☀️ 切换浅色模式";
+    }
+    function copyCode(btn) {
+      const text = btn.closest(".code-wrap").querySelector("pre").innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        const prev = btn.textContent;
+        btn.textContent = "已复制 ✓";
+        setTimeout(() => (btn.textContent = prev), 1400);
+      });
+    }
+    const links = Array.from(document.querySelectorAll("#toc a"));
+    const sections = links.map(a => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+    function updateToc() {
+      let current = sections[0];
+      const y = window.scrollY + 120;
+      for (const s of sections) if (s.offsetTop <= y) current = s;
+      links.forEach(a => a.classList.toggle("active", current && a.getAttribute("href") === `#${current.id}`));
+    }
+    window.addEventListener("scroll", updateToc, { passive: true });
+    updateToc();
+  </script>
+</body>
+</html>
