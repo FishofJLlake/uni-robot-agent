@@ -111,8 +111,22 @@ class PoseSegment(Contract):
 class DeviceOperation(Contract):
     kind: Literal["device_operation"] = "device_operation"
     device: str
-    operation: Literal["enable", "disable", "home", "hold"]
+    operation: Literal["enable", "disable", "home", "hold", "fold", "unfold"]
     duration_s: FiniteFloat = Field(default=1.0, gt=0)
+
+
+class NavigationGoal(Contract):
+    """Bounded planar navigation goal delegated to the robot's local navigation stack."""
+
+    kind: Literal["navigation_goal"] = "navigation_goal"
+    device: str = Field(min_length=1)
+    frame: Literal["map", "odom", "base_link"] = "map"
+    x_m: FiniteFloat
+    y_m: FiniteFloat
+    yaw_rad: FiniteFloat = 0.0
+    max_linear_m_s: FiniteFloat = Field(default=0.5, gt=0)
+    max_angular_rad_s: FiniteFloat = Field(default=0.8, gt=0)
+    timeout_s: FiniteFloat = Field(default=30.0, gt=0)
 
 
 class CoordinatedDeviceStep(Contract):
@@ -176,7 +190,7 @@ class CoordinatedControlStep(Contract):
 
 
 DeviceCommand = Annotated[
-    JointSegment | PoseSegment | DeviceOperation | CoordinatedDeviceStep | CoordinatedControlStep,
+    JointSegment | PoseSegment | DeviceOperation | NavigationGoal | CoordinatedDeviceStep | CoordinatedControlStep,
     Field(discriminator="kind"),
 ]
 

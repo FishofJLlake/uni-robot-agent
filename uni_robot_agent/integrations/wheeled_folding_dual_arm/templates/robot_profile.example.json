@@ -1,0 +1,168 @@
+{
+  "_todo": "TODO: Replace all placeholder kinematics, joint limits, URDF path, camera extrinsics, and bridge endpoints with real robot specifications. See docs/wheeled_folding_dual_arm_specs_checklist.md.",
+  "robot_id": "wfda-proto-01",
+  "model_name": "wheeled_folding_dual_arm",
+  "physical_hardware": true,
+  "urdf_path": null,
+  "base": {
+    "_todo": "TODO: Confirm drive_type (differential/mecanum/ackermann), footprint_m, velocity/acceleration limits, and Nav2 frame names.",
+    "drive_type": "differential",
+    "control_frame": "base_link",
+    "world_frame": "map",
+    "footprint_m": [0.72, 0.56],
+    "max_vx_m_s": 0.6,
+    "max_vy_m_s": 0.0,
+    "max_wz_rad_s": 0.9,
+    "max_linear_accel_m_s2": 0.8,
+    "max_angular_accel_rad_s2": 1.5,
+    "max_relative_distance_m": 5.0,
+    "max_segment_duration_s": 2.0,
+    "control_frequency_hz": 20.0,
+    "supports_navigation_goal": true
+  },
+  "torso": {
+    "_todo": "TODO: Replace lift height bounds, folding joint angle limits, waist yaw limits, and safe stowed/unfolded setpoints.",
+    "name": "torso",
+    "control_frame": "torso_link",
+    "lift_joint_name": "torso_lift_joint",
+    "fold_joint_name": "torso_fold_joint",
+    "waist_joint_name": "waist_yaw_joint",
+    "min_height_m": 0.42,
+    "max_height_m": 1.28,
+    "home_height_m": 0.85,
+    "folded_height_m": 0.48,
+    "fold_angle_limits_rad": [0.0, 1.45],
+    "waist_yaw_limits_rad": [-1.57, 1.57],
+    "folded_angle_rad": 1.35,
+    "unfolded_angle_rad": 0.0,
+    "max_lift_speed_m_s": 0.12
+  },
+  "arms": [
+    {
+      "_todo": "TODO: Replace left_arm joint names, exact joint limits (rad), home/stow postures, and reachable workspace bounding box.",
+      "name": "left_arm",
+      "control_frame": "left_grasp_site",
+      "joint_names": ["left_j1", "left_j2", "left_j3", "left_j4", "left_j5", "left_j6", "left_j7"],
+      "joint_limits_rad": [
+        [-2.8, 2.8],
+        [-2.1, 2.1],
+        [-2.8, 2.8],
+        [-2.4, 2.4],
+        [-2.8, 2.8],
+        [-2.0, 2.0],
+        [-3.0, 3.0]
+      ],
+      "home_joints_rad": [0.0, 0.35, 0.0, -1.1, 0.0, 0.75, 0.0],
+      "stow_joints_rad": [0.0, 0.9, 0.0, -2.0, 0.0, 1.1, 0.0],
+      "workspace_min_m": [0.10, -0.10, 0.25],
+      "workspace_max_m": [0.95, 0.75, 1.65],
+      "rotation_radius_m": 0.12
+    },
+    {
+      "_todo": "TODO: Replace right_arm joint names, exact joint limits (rad), home/stow postures, and reachable workspace bounding box.",
+      "name": "right_arm",
+      "control_frame": "right_grasp_site",
+      "joint_names": ["right_j1", "right_j2", "right_j3", "right_j4", "right_j5", "right_j6", "right_j7"],
+      "joint_limits_rad": [
+        [-2.8, 2.8],
+        [-2.1, 2.1],
+        [-2.8, 2.8],
+        [-2.4, 2.4],
+        [-2.8, 2.8],
+        [-2.0, 2.0],
+        [-3.0, 3.0]
+      ],
+      "home_joints_rad": [0.0, 0.35, 0.0, -1.1, 0.0, 0.75, 0.0],
+      "stow_joints_rad": [0.0, 0.9, 0.0, -2.0, 0.0, 1.1, 0.0],
+      "workspace_min_m": [0.10, -0.75, 0.25],
+      "workspace_max_m": [0.95, 0.10, 1.65],
+      "rotation_radius_m": 0.12
+    }
+  ],
+  "grippers": [
+    {
+      "_todo": "TODO: Replace max_opening_m, joint_names, and force/stroke limits for left end-effector.",
+      "name": "left_gripper",
+      "effector_type": "gripper",
+      "joint_names": ["left_gripper_opening"],
+      "joint_limits": [[0.0, 1.0]],
+      "max_opening_m": 0.09,
+      "grasp_site_description": "Placeholder left parallel gripper opening (0=closed, 1=open)."
+    },
+    {
+      "_todo": "TODO: Replace max_opening_m, joint_names, and force/stroke limits for right end-effector.",
+      "name": "right_gripper",
+      "effector_type": "gripper",
+      "joint_names": ["right_gripper_opening"],
+      "joint_limits": [[0.0, 1.0]],
+      "max_opening_m": 0.09,
+      "grasp_site_description": "Placeholder right parallel gripper opening (0=closed, 1=open)."
+    }
+  ],
+  "cameras": [
+    {
+      "_todo": "TODO: Replace with real head RGB-D camera model, resolution, intrinsics, and extrinsics.",
+      "name": "head",
+      "role": "scene",
+      "width": 640,
+      "height": 480,
+      "has_depth": true,
+      "has_calibration": true,
+      "mount_frame": "torso_link"
+    },
+    {
+      "_todo": "TODO: Replace with real front navigation camera parameters.",
+      "name": "front_nav",
+      "role": "navigation",
+      "width": 640,
+      "height": 480,
+      "has_depth": true,
+      "has_calibration": true,
+      "mount_frame": "base_link"
+    },
+    {
+      "_todo": "TODO: Replace with real left wrist camera model and hand-eye transform.",
+      "name": "left_wrist",
+      "role": "wrist",
+      "width": 640,
+      "height": 480,
+      "has_depth": true,
+      "has_calibration": true,
+      "mount_frame": "left_grasp_site"
+    },
+    {
+      "_todo": "TODO: Replace with real right wrist camera model and hand-eye transform.",
+      "name": "right_wrist",
+      "role": "wrist",
+      "width": 640,
+      "height": 480,
+      "has_depth": true,
+      "has_calibration": true,
+      "mount_frame": "right_grasp_site"
+    }
+  ],
+  "safety": {
+    "_todo": "TODO: Verify real interlock thresholds with mechanical and safety engineering teams.",
+    "safe_travel_torso_height_m": 0.95,
+    "elevated_torso_max_vx_m_s": 0.2,
+    "elevated_torso_max_wz_rad_s": 0.4,
+    "require_arms_stowed_for_fold": true,
+    "require_base_stationary_for_fold": true,
+    "arm_stow_tolerance_rad": 0.12,
+    "base_stationary_vx_tol_m_s": 0.02,
+    "base_stationary_wz_tol_rad_s": 0.04,
+    "watchdog_timeout_s": 0.5
+  },
+  "bridge": {
+    "_todo": "TODO: Switch mode from 'mock' to 'ros2' or 'sdk' after implementing the real hardware bridge.",
+    "mode": "mock",
+    "ros2_namespace": "/wfda",
+    "sdk_endpoint": "tcp://127.0.0.1:5000",
+    "command_timeout_s": 10.0
+  },
+  "metadata": {
+    "status": "mock_template",
+    "urdf_status": "pending_hardware_specs",
+    "calibration_status": "placeholder"
+  }
+}

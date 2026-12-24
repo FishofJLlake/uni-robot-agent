@@ -54,6 +54,7 @@ KNOWN_INTEGRATIONS = (
     "robouniverse",
     "libero_plus",
     "libero_pro",
+    "wheeled_folding_dual_arm",
 )
 
 # (variable, hint). Presence is reported; values are never read.
