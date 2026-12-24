@@ -32,11 +32,13 @@ def preview_image(path, modified_ns, width):
         return stream.getvalue()
 
 
-def discover(paths):
+def discover(paths, *, allow_empty=False):
     roots = []
     for raw in paths:
         path = Path(raw).expanduser().resolve()
         if not path.is_dir():
+            if allow_empty:
+                continue
             raise ValueError(f'Run directory does not exist: {path}')
         if any((path / f).is_file() for f in ('result.json', 'trajectory.jsonl', 'monitor.json', 'deployment.json')):
             roots.append(path)
@@ -48,7 +50,7 @@ def discover(paths):
                     'images', 'artifacts', 'videos', 'monitor_media', '.codex',
                     'codex_responses', 'telemetry', 'scratch', 'home', 'tmp',
                 }]
-                if set(files) & {'result.json', 'trajectory.jsonl', 'monitor.json'}:
+                if len(set(files) & {'result.json', 'trajectory.jsonl', 'monitor.json'}) > 0:
                     found.add(Path(directory))
                     children[:] = []
             roots.extend(sorted(found))
@@ -56,15 +58,34 @@ def discover(paths):
 
 
 class Collection:
-    def __init__(self, roots, archive_scopes=()):
-        self.readers = {hashlib.sha256(str(Path(p).resolve()).encode()).hexdigest()[:16]: RunReader(p, archive_scopes) for p in roots}
+    def __init__(self, roots, archive_scopes=(), source_paths=()):
+        self.archive_scopes = tuple(archive_scopes)
+        self.source_paths = tuple(source_paths)
+        self._lock = threading.RLock()
+        self.readers = {
+            hashlib.sha256(str(Path(p).resolve()).encode()).hexdigest()[:16]: RunReader(p, self.archive_scopes)
+            for p in roots
+        }
         self.closing = threading.Event()
 
+    def rescan(self):
+        if not self.source_paths:
+            return len(self.readers)
+        discovered = discover(self.source_paths, allow_empty=True)
+        with self._lock:
+            for path in discovered:
+                resolved = Path(path).resolve()
+                run_id = hashlib.sha256(str(resolved).encode()).hexdigest()[:16]
+                if run_id not in self.readers:
+                    self.readers[run_id] = RunReader(resolved, self.archive_scopes)
+            return len(self.readers)
+
     def reader(self, run_id):
-        try:
-            return self.readers[run_id]
-        except KeyError:
-            raise HTTPException(404, 'Unknown run') from None
+        with self._lock:
+            try:
+                return self.readers[run_id]
+            except KeyError:
+                raise HTTPException(404, 'Unknown run') from None
 
     def state(self, run_id):
         reader = self.reader(run_id)
@@ -75,8 +96,11 @@ class Collection:
         return state
 
     def overview(self):
+        self.rescan()
+        with self._lock:
+            run_ids = list(self.readers)
         entries = []
-        for run_id in self.readers:
+        for run_id in run_ids:
             state = self.state(run_id)
             entries.append({key: state[key] for key in ('id', 'name', 'task', 'integration', 'model', 'status',
                 'started_at', 'finished_at', 'elapsed_s', 'steps', 'max_steps', 'score', 'task_success', 'directory')}
@@ -84,12 +108,21 @@ class Collection:
         return entries
 
 
-def create_monitor_app(collection):
+def create_monitor_app(collection, *, service_manager=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get('/api/capabilities')
+    def capabilities():
+        return {'services_enabled': service_manager is not None, 'read_only': service_manager is None}
 
     @app.get('/api/runs')
     def runs():
         return collection.overview()
+
+    @app.post('/api/runs/refresh')
+    def refresh_runs():
+        count = collection.rescan()
+        return {'count': count, 'runs': collection.overview()}
 
     @app.get('/api/runs/{run_id}')
     def state(run_id: str):
@@ -136,8 +169,16 @@ def create_monitor_app(collection):
                             headers={'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff'})
         return FileResponse(path, headers={'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff'})
 
+    if service_manager is not None:
+        from .services_api import build_services_router
+        app.include_router(build_services_router(service_manager, collection.closing))
+
     @app.get('/')
     def index():
+        return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/services')
+    def services_page():
         return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-cache'})
 
     @app.get('/static/{name}')

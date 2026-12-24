@@ -19,6 +19,8 @@ def project(events, snapshots, records, name):
     instruction = meta.get('instruction', '')
     measured_steps = None
     canonical = None
+    logs = []
+    replan_state = None
 
     def batch(key, timestamp):
         return batches.setdefault(key, dict(id=key, timestamp=timestamp, call_ids=[]))
@@ -81,6 +83,13 @@ def project(events, snapshots, records, name):
             c[{'queued': 'queued_at', 'started': 'started_at', 'finished': 'finished_at', 'cancelled': 'finished_at'}[phase]] = t
             if e.get('error'):
                 c['error'] = e['error']
+            level = 'ERROR' if phase == 'finished' and not e.get('success') else 'WARN' if phase == 'cancelled' else 'INFO'
+            logs.append(dict(
+                timestamp=t,
+                level=level,
+                source='execution',
+                message=f"{e.get('tool_name', 'tool')} [{phase}]" + (f" · {e['error']}" if e.get('error') else ""),
+            ))
         elif kind == 'ToolResult':
             cid = e.get('call_id') or e.get('execution_id')
             if cid:
@@ -95,6 +104,28 @@ def project(events, snapshots, records, name):
                 native_steps = output.get('state', {}).get('native_steps')
                 if native_steps is not None:
                     measured_steps = native_steps
+                else:
+                    completed_cmds = output.get('state', {}).get('completed_commands')
+                    if completed_cmds is None:
+                        completed_cmds = output.get('completed_commands')
+                    if completed_cmds is not None:
+                        measured_steps = completed_cmds
+                if isinstance(output.get('replan'), dict):
+                    replan_state = output['replan']
+                if output.get('error'):
+                    logs.append(dict(
+                        timestamp=t,
+                        level='ERROR',
+                        source=e.get('tool_name', 'tool'),
+                        message=compact(output['error'], 400),
+                    ))
+                elif isinstance(output.get('replan'), dict):
+                    logs.append(dict(
+                        timestamp=t,
+                        level='WARN' if output['replan'].get('phase') != 'ready_to_replan' else 'INFO',
+                        source='replan',
+                        message=f"phase={output['replan'].get('phase')} · {output['replan'].get('next_action', '')}",
+                    ))
 
             if not c.get('execution_status'):
                 c['status'] = 'completed' if e.get('success', True) else 'failed'
@@ -114,7 +145,14 @@ def project(events, snapshots, records, name):
             if e['phase'] == 'finished':
                 m['success'] = e.get('success')
         elif kind in ('AssistantText', 'ReasoningSummary', 'ErrorEvent'):
-            messages.append(dict(type=kind, timestamp=t, text=compact(e.get('text', e.get('message', '')), 6000)))
+            text = compact(e.get('text', e.get('message', '')), 6000)
+            messages.append(dict(type=kind, timestamp=t, text=text))
+            logs.append(dict(
+                timestamp=t,
+                level='ERROR' if kind == 'ErrorEvent' else 'INFO',
+                source=kind,
+                message=compact(text, 400),
+            ))
         elif kind == 'SessionClosed':
             ended = t
 
@@ -143,7 +181,18 @@ def project(events, snapshots, records, name):
                     state_version=snapshot.get('state_version'), association='published observation', batch_id=''))
     frames.sort(key=lambda f: f.get('timestamp') or 0)
     latest = snapshots[-1] if snapshots else {}
-    steps = latest.get('state', {}).get('native_steps', measured_steps)
+    latest_state = latest.get('state', {}) if isinstance(latest.get('state'), dict) else {}
+    steps = latest_state.get('native_steps')
+    if steps is None:
+        steps = latest_state.get('completed_commands', measured_steps)
+    device_telemetry = latest_state if latest_state.get('kind') in ('devices', None) and (latest_state.get('devices') or latest_state.get('arms')) else None
+    if device_telemetry is None:
+        for e in reversed(events):
+            if e.get('type') == 'ToolResult' and isinstance(e.get('output'), dict):
+                st = e['output'].get('state')
+                if isinstance(st, dict) and (st.get('devices') or st.get('arms')):
+                    device_telemetry = st
+                    break
     identity = result.get('episode_identity') or {}
     budget = meta.get('max_episode_steps', identity.get('environment', {}).get('max_episode_steps', native.get('step_limit')))
     task = result.get('task') or task
@@ -176,4 +225,7 @@ def project(events, snapshots, records, name):
         canonical_tool_source=canonical, calls=list(calls.values())[-1000:], batches=list(batches.values())[-500:],
         models=list(models.values())[-1000:], frames=frames if result else frames[-2000:], queue=queue, messages=messages[-100:],
         total_calls=len(calls), total_frames=len(frames), total_batches=len(batches),
+        device_telemetry=device_telemetry,
+        replan_state=replan_state,
+        logs=logs[-400:],
         history_limited=len(calls)>1000 or (not result and len(frames)>2000) or len(batches)>500)

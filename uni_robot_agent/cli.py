@@ -195,11 +195,15 @@ def build_parser(integration_spec=None) -> argparse.ArgumentParser:
     run.add_argument("--monitor", action="store_true", help="Serve a local live Web console")
     run.add_argument("--monitor-host", default="127.0.0.1")
     run.add_argument("--monitor-port", type=int, default=8765)
-    monitor = subparsers.add_parser("monitor", help="View existing run directories; no model or environment required", allow_abbrev=False)
-    monitor.add_argument("--run-dir", type=Path, nargs="+", action="extend", required=True,
-                         help="One or more runs or parent directories containing runs")
+    monitor = subparsers.add_parser("monitor", help="View run console and manage local services", allow_abbrev=False)
+    monitor.add_argument("--run-dir", type=Path, nargs="+", action="extend", default=[],
+                         help="One or more runs or parent directories containing runs (defaults to ./runs)")
     monitor.add_argument("--host", default="127.0.0.1")
     monitor.add_argument("--port", type=int, default=8765)
+    monitor.add_argument("--read-only", action="store_true",
+                         help="Disable service management endpoints and serve read-only run replay only")
+    monitor.add_argument("--service-config-dir", type=Path, default=None,
+                         help="Directory to persist service configs and logs (defaults to ./.web_services)")
     doctor = subparsers.add_parser(
         "doctor",
         help="Diagnose the installation and configuration offline",

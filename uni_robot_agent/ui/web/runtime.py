@@ -63,7 +63,7 @@ class LiveMonitor:
                             reader = SnapshotReader(self.url, self.root)
                         info = reader.poll(self.stop_event)
                         if info is not None and not self.stop_event.is_set():
-                            self.update(max_episode_steps=info.environment.max_episode_steps, instruction=info.task)
+                            self.update(max_episode_steps=getattr(info.environment, 'max_episode_steps', None), instruction=info.task)
                         warned = False
                     except Exception as error:
                         if not warned:
@@ -89,20 +89,36 @@ class LiveMonitor:
 
 
 def serve_directories(args):
-    roots = discover(args.run_dir)
-    if not roots:
+    read_only = bool(getattr(args, 'read_only', False))
+    run_dirs = list(getattr(args, 'run_dir', None) or [])
+    if not run_dirs and not read_only:
+        default_runs = Path('runs').resolve()
+        default_runs.mkdir(parents=True, exist_ok=True)
+        run_dirs = [default_runs]
+    roots = discover(run_dirs, allow_empty=not read_only)
+    if not roots and read_only:
         raise ValueError('No result.json, trajectory.jsonl or monitor.json found under the specified directories')
-    collection = Collection(roots, archive_scopes=args.run_dir)
-    server = HttpServer(create_monitor_app(collection), args.host, args.port)
+    service_manager = None
+    if not read_only:
+        from uni_robot_agent.services.deployment.service_manager import ServiceManager
+        config_dir = getattr(args, 'service_config_dir', None) or Path('.web_services')
+        service_manager = ServiceManager(config_dir=config_dir, work_dir=Path.cwd())
+    collection = Collection(roots, archive_scopes=run_dirs, source_paths=run_dirs)
+    server = HttpServer(create_monitor_app(collection, service_manager=service_manager), args.host, args.port)
     stopped = threading.Event()
     previous = {s: signal.signal(s, lambda *_: stopped.set()) for s in (signal.SIGINT, signal.SIGTERM)}
     try:
         server.start_background()
-        print(f'Monitor: {server.url} ({len(roots)} runs; read-only)', flush=True)
+        mode = 'read-only' if read_only else 'monitor + service manager'
+        print(f'Monitor: {server.url} ({len(roots)} runs; {mode})', flush=True)
+        if not read_only:
+            print(f'Services: {server.url}/services', flush=True)
         while not stopped.wait(.5):
             pass
     finally:
         collection.closing.set()
+        if service_manager is not None:
+            service_manager.shutdown_all()
         server.stop()
         for signum, handler in previous.items():
             signal.signal(signum, handler)
