@@ -7,6 +7,10 @@ let activeTab = "config";
 let draftConfig = null;
 let dirty = false;
 let fieldErrors = {};
+let infraState = null;
+let infraDraft = null;
+let infraDirty = false;
+let infraErrors = {};
 let servicesStream = null;
 let logStream = null;
 let logLines = [];
@@ -138,7 +142,149 @@ export function stopServicesWatch() {
 
 export function onServicesTabActivated() {
   refreshServices(true);
+  refreshInfra();
   if (activeTab === "logs") openLogStream();
+}
+
+export async function refreshInfra() {
+  const panel = $("infra-config-panel");
+  if (!panel) return;
+  try {
+    const data = await apiJson("/api/infra");
+    infraState = data;
+    if (!infraDirty) {
+      infraDraft = structuredClone(data.config);
+      infraErrors = {};
+    }
+    panel.hidden = false;
+    renderInfraPanel();
+  } catch (err) {
+    if (err.status === 404) {
+      panel.hidden = true;
+    }
+  }
+}
+
+function renderInfraPanel() {
+  const body = $("infra-config-body");
+  const badges = $("infra-key-badges");
+  if (!body || !infraState) return;
+  if (badges) {
+    const ks = infraState.env_key_status || {};
+    badges.innerHTML = Object.values(ks)
+      .map(
+        (item) =>
+          `<span class="tele-badge ${item.configured ? "ok" : "warn"}">${esc(item.name || "未设")}: ${item.configured ? "已就绪" : "未设置"}</span>`,
+      )
+      .join("");
+  }
+  if (!infraDraft) infraDraft = structuredClone(infraState.config);
+  const groups = new Map();
+  for (const field of infraState.schema || []) {
+    if (!groups.has(field.group)) groups.set(field.group, []);
+    groups.get(field.group).push(field);
+  }
+  const formHtml = [...groups.entries()]
+    .map(([groupName, fields]) => {
+      const items = fields
+        .map((field) => {
+          const val = infraDraft[field.name];
+          const err = infraErrors[field.name];
+          let inputHtml = "";
+          if (field.type === "boolean") {
+            inputHtml = `<label class="toggle-wrap"><input type="checkbox" data-infra-field="${esc(field.name)}" ${val ? "checked" : ""}> <span>${val ? "已启用" : "已禁用"}</span></label>`;
+          } else if (field.type === "select") {
+            inputHtml = `<select data-infra-field="${esc(field.name)}">${(field.choices || [])
+              .map((c) => `<option value="${esc(c)}" ${String(val ?? "") === c ? "selected" : ""}>${esc(c || "（默认）")}</option>`)
+              .join("")}</select>`;
+          } else if (field.type === "number") {
+            inputHtml = `<input type="number" data-infra-field="${esc(field.name)}" value="${esc(val ?? "")}" ${field.min != null ? `min="${field.min}"` : ""} ${field.max != null ? `max="${field.max}"` : ""} ${field.step != null ? `step="${field.step}"` : ""}>`;
+          } else {
+            inputHtml = `<input type="text" data-infra-field="${esc(field.name)}" value="${esc(val ?? "")}">`;
+          }
+          return `<div class="cfg-field ${err ? "has-error" : ""}">
+            <label>${esc(field.label)}${field.required ? ' <span class="req">*</span>' : ""}</label>
+            ${inputHtml}
+            ${field.description ? `<small>${esc(field.description)}</small>` : ""}
+            ${err ? `<div class="field-err">${esc(err)}</div>` : ""}
+          </div>`;
+        })
+        .join("");
+      return `<fieldset class="cfg-group"><legend>${esc(groupName)}</legend><div class="cfg-grid">${items}</div></fieldset>`;
+    })
+    .join("");
+  body.innerHTML = `
+    <form id="infra-config-form" novalidate>
+      ${formHtml}
+      <div class="cfg-toolbar">
+        <span class="subtle" id="infra-dirty-label">${infraDirty ? "● 有未保存修改" : "✓ 与已保存配置一致（仅保存环境变量名，不保存密钥明文）"}</span>
+        <div class="cfg-btns">
+          <button type="button" id="infra-reset-cfg">恢复默认 L1 参数</button>
+          <button type="button" id="infra-discard-cfg" ${!infraDirty ? "disabled" : ""}>放弃修改</button>
+          <button type="submit" class="btn-primary">保存全局配置</button>
+        </div>
+      </div>
+    </form>
+  `;
+  $("infra-discard-cfg")?.addEventListener("click", () => {
+    infraDraft = structuredClone(infraState.config);
+    infraDirty = false;
+    infraErrors = {};
+    renderInfraPanel();
+  });
+  $("infra-reset-cfg")?.addEventListener("click", async () => {
+    try {
+      infraState = await apiJson("/api/infra/reset", { method: "POST" });
+      infraDraft = structuredClone(infraState.config);
+      infraDirty = false;
+      infraErrors = {};
+      onToast("已恢复 L1 全局默认配置", "success");
+      renderInfraPanel();
+    } catch (err) {
+      onToast(`重置 L1 配置失败：${err.message}`, "error");
+    }
+  });
+  $("infra-config-form")?.addEventListener("input", (event) => {
+    const target = event.target;
+    const name = target.dataset.infraField;
+    if (!name) return;
+    const schemaItem = (infraState.schema || []).find((f) => f.name === name);
+    if (!schemaItem) return;
+    if (schemaItem.type === "boolean") {
+      infraDraft[name] = target.checked;
+      const span = target.parentElement?.querySelector("span");
+      if (span) span.textContent = target.checked ? "已启用" : "已禁用";
+    } else if (schemaItem.type === "number") {
+      infraDraft[name] = target.value === "" ? null : Number(target.value);
+    } else {
+      infraDraft[name] = target.value;
+    }
+    infraDirty = true;
+    delete infraErrors[name];
+    target.closest(".cfg-field")?.classList.remove("has-error");
+    target.closest(".cfg-field")?.querySelector(".field-err")?.remove();
+    if ($("infra-dirty-label")) $("infra-dirty-label").textContent = "● 有未保存修改";
+    if ($("infra-discard-cfg")) $("infra-discard-cfg").disabled = false;
+  });
+  $("infra-config-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      infraState = await apiJson("/api/infra", {
+        method: "PUT",
+        body: JSON.stringify({ config: infraDraft }),
+      });
+      infraDraft = structuredClone(infraState.config);
+      infraDirty = false;
+      infraErrors = {};
+      onToast("L1 全局共性配置已保存并持久化", "success");
+      renderInfraPanel();
+    } catch (err) {
+      infraErrors = {};
+      for (const item of err.errors || []) infraErrors[item.field] = item.message;
+      onToast(`L1 配置校验失败：${err.message}`, "error");
+      renderInfraPanel();
+    }
+  });
 }
 
 export function onServicesTabDeactivated() {
@@ -272,7 +418,7 @@ function renderCards() {
       return `<article class="svc-card ${selected ? "selected" : ""} ${esc(s.status)}" data-svc-id="${esc(s.id)}">
         <div class="svc-card-head">
           <div>
-            <div class="svc-cat">${esc(s.category)}</div>
+            <div class="svc-cat">${esc(s.layer === "shared_service" ? "L2 共享推理服务" : "L2 机器人环境服务")} · ${esc(s.category)}</div>
             <h3>${esc(s.title)}</h3>
           </div>
           <span class="status ${esc(s.status)}">${esc(serviceStatusLabel(s.status))}</span>

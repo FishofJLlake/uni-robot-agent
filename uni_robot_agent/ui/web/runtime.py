@@ -99,24 +99,42 @@ def serve_directories(args):
     if not roots and read_only:
         raise ValueError('No result.json, trajectory.jsonl or monitor.json found under the specified directories')
     service_manager = None
+    scenario_store = None
+    run_manager = None
     if not read_only:
+        from uni_robot_agent.services.deployment.run_manager import TaskRunManager
+        from uni_robot_agent.services.deployment.scenario_store import ScenarioStore
         from uni_robot_agent.services.deployment.service_manager import ServiceManager
         config_dir = getattr(args, 'service_config_dir', None) or Path('.web_services')
         service_manager = ServiceManager(config_dir=config_dir, work_dir=Path.cwd())
+        scenario_store = ScenarioStore(config_dir=config_dir)
+        run_manager = TaskRunManager(scenario_store, service_manager, runs_root=run_dirs[0], work_dir=Path.cwd())
     collection = Collection(roots, archive_scopes=run_dirs, source_paths=run_dirs)
-    server = HttpServer(create_monitor_app(collection, service_manager=service_manager), args.host, args.port)
+    server = HttpServer(
+        create_monitor_app(
+            collection,
+            service_manager=service_manager,
+            scenario_store=scenario_store,
+            run_manager=run_manager,
+        ),
+        args.host,
+        args.port,
+    )
     stopped = threading.Event()
     previous = {s: signal.signal(s, lambda *_: stopped.set()) for s in (signal.SIGINT, signal.SIGTERM)}
     try:
         server.start_background()
-        mode = 'read-only' if read_only else 'monitor + service manager'
+        mode = 'read-only' if read_only else 'monitor + scenarios + service manager'
         print(f'Monitor: {server.url} ({len(roots)} runs; {mode})', flush=True)
         if not read_only:
+            print(f'Scenarios: {server.url}/scenarios', flush=True)
             print(f'Services: {server.url}/services', flush=True)
         while not stopped.wait(.5):
             pass
     finally:
         collection.closing.set()
+        if run_manager is not None:
+            run_manager.shutdown_all()
         if service_manager is not None:
             service_manager.shutdown_all()
         server.stop()

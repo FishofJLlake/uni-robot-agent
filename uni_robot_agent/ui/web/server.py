@@ -103,17 +103,22 @@ class Collection:
         for run_id in run_ids:
             state = self.state(run_id)
             entries.append({key: state[key] for key in ('id', 'name', 'task', 'integration', 'model', 'status',
-                'started_at', 'finished_at', 'elapsed_s', 'steps', 'max_steps', 'score', 'task_success', 'directory')}
+                'started_at', 'finished_at', 'elapsed_s', 'steps', 'max_steps', 'score', 'task_success', 'directory',
+                'scenario_id', 'scenario_name', 'run_label', 'instruction', 'tool_profile', 'detection_targets')}
                 | {'frame': state['frames'][-1] if state['frames'] else None})
         return entries
 
 
-def create_monitor_app(collection, *, service_manager=None):
+def create_monitor_app(collection, *, service_manager=None, scenario_store=None, run_manager=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get('/api/capabilities')
     def capabilities():
-        return {'services_enabled': service_manager is not None, 'read_only': service_manager is None}
+        caps = {'services_enabled': service_manager is not None, 'read_only': service_manager is None}
+        if scenario_store is not None or run_manager is not None:
+            caps['scenarios_enabled'] = scenario_store is not None
+            caps['runs_control_enabled'] = run_manager is not None
+        return caps
 
     @app.get('/api/runs')
     def runs():
@@ -173,12 +178,22 @@ def create_monitor_app(collection, *, service_manager=None):
         from .services_api import build_services_router
         app.include_router(build_services_router(service_manager, collection.closing))
 
+    if scenario_store is not None:
+        from .scenarios_api import build_scenarios_router
+        app.include_router(
+            build_scenarios_router(scenario_store, run_manager, service_manager, collection, collection.closing)
+        )
+
     @app.get('/')
     def index():
         return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-cache'})
 
     @app.get('/services')
     def services_page():
+        return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/scenarios')
+    def scenarios_page():
         return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-cache'})
 
     @app.get('/static/{name}')

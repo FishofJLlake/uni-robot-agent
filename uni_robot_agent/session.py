@@ -220,6 +220,27 @@ def assemble_session(args) -> SessionAssembly:
                 base_prompt = base_prompt.append(
                     system=contribution.system, user=contribution.user, source=contribution.source,
                 )
+            scenario_ctx = getattr(args, "_scenario_context", None)
+            if isinstance(scenario_ctx, dict):
+                parts = []
+                targets = scenario_ctx.get("detection_targets") or []
+                if targets:
+                    min_score = scenario_ctx.get("detection_min_score", 0.2)
+                    parts.append(
+                        "Suggested open-vocabulary detection targets for this scenario: "
+                        + ", ".join(str(item) for item in targets)
+                        + f" (suggested min_score={float(min_score):g}). "
+                        "Use these as initial priors for locate(method='segment', prompt=..., min_score=...) "
+                        "and dynamically query additional targets as needed."
+                    )
+                constraints = str(scenario_ctx.get("scene_constraints") or "").strip()
+                if constraints:
+                    parts.append("Scenario constraints:\n" + constraints)
+                if parts:
+                    base_prompt = base_prompt.append(
+                        system="\n\n".join(parts),
+                        source="scenario/runtime",
+                    )
             return assemble_prompt(base_prompt, context, contributions)
 
         return SessionAssembly(

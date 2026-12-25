@@ -210,15 +210,26 @@ def project(events, snapshots, records, name):
             ended = started + result['elapsed_s']
     elif records.get('supervisor', {}).get('state') in ('deployment_failed', 'environment_failed', 'episode_timeout', 'cancelled'):
         status = records['supervisor']['state']
-    elif meta.get('state') in ('starting', 'deploying', 'running', 'finishing'):
+    elif meta.get('state') in ('starting', 'deploying', 'running', 'finishing', 'cancelled', 'error'):
         status = meta['state']
     elif not meta and events:
         status = 'unknown'
     # An archive with unfinished work must not animate indefinitely as a live run.
     if status not in ('starting', 'deploying', 'running', 'finishing'):
         queue = {}
+    scenario_id = result.get('scenario_id') or meta.get('scenario_id') or ''
+    scenario_name = result.get('scenario_name') or meta.get('scenario_name') or ''
+    run_label = result.get('run_label') or meta.get('run_label') or ''
+    detection_targets = (
+        result.get('detection_targets')
+        if result.get('detection_targets') is not None
+        else meta.get('detection_targets', [])
+    )
+    tool_profile = result.get('tool_profile') or meta.get('tool_profile') or ''
     return dict(name=name, task=task, instruction=instruction, integration=integration, model=model,
         status=status, started_at=started, finished_at=ended, task_success=outcome,
+        scenario_id=scenario_id, scenario_name=scenario_name, run_label=run_label,
+        detection_targets=detection_targets, tool_profile=tool_profile,
         score=result.get('score', native.get('native_score')), steps=steps, max_steps=budget,
         episode_timeout_s=meta.get('episode_timeout_s', result.get('episode_timeout_s')), elapsed_s=result.get('elapsed_s'),
         failure_category=result.get('failure_category'), error=result.get('error') or meta.get('error') or records.get('supervisor', {}).get('error'),

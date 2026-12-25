@@ -84,6 +84,15 @@ def build_run_result(
             )
     if errors:
         record["storage_errors"] = errors
+    scenario_meta = getattr(args, "_scenario_meta", None)
+    if isinstance(scenario_meta, dict) and scenario_meta.get("scenario_id"):
+        record["scenario_id"] = scenario_meta["scenario_id"]
+        if scenario_meta.get("scenario_name"):
+            record["scenario_name"] = scenario_meta["scenario_name"]
+        if scenario_meta.get("run_label"):
+            record["run_label"] = scenario_meta["run_label"]
+        if scenario_meta.get("detection_targets"):
+            record["detection_targets"] = list(scenario_meta["detection_targets"])
     return record
 
 

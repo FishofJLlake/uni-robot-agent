@@ -86,10 +86,18 @@ class OwnedProcess:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             self._log = self.log_path.open('ab')
         try:
-            self.process = subprocess.Popen(self.command, cwd=self.cwd,
-                env={**os.environ, **self.environment}, start_new_session=True,
+            popen_kwargs = dict(
+                cwd=self.cwd,
+                env={**os.environ, **self.environment},
                 stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
-                stdout=self._log, stderr=subprocess.STDOUT if self._log else None)
+                stdout=self._log,
+                stderr=subprocess.STDOUT if self._log else None,
+            )
+            if os.name == 'nt':
+                popen_kwargs['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+            else:
+                popen_kwargs['start_new_session'] = True
+            self.process = subprocess.Popen(self.command, **popen_kwargs)
             if input_data is not None:
                 try:
                     self.process.stdin.write(input_data)
@@ -105,6 +113,15 @@ class OwnedProcess:
 
     def send_signal(self, sig):
         if self.process is not None:
+            if os.name == 'nt':
+                try:
+                    if sig == signal.SIGINT:
+                        self.process.send_signal(getattr(signal, 'CTRL_BREAK_EVENT', signal.SIGTERM))
+                    else:
+                        self.process.terminate()
+                except OSError:
+                    pass
+                return
             try:
                 os.killpg(self.process.pid, sig)
             except ProcessLookupError:
@@ -114,35 +131,51 @@ class OwnedProcess:
         if self.process is None or self._closed:
             return
         self._closed = True
-        # The child has its own group; grandchildren must not survive a parent exit.
-        self.send_signal(sig)
-        deadline = time.monotonic() + self.shutdown_timeout
-        while True:
-            self.process.poll()
-            self._reap_group()
-            try:
-                os.killpg(self.process.pid, 0)
-            except ProcessLookupError:
-                break
-            if time.monotonic() >= deadline:
-                self.forced = True
-                self.send_signal(signal.SIGKILL)
-                break
-            time.sleep(.05)
-        self.process.wait(timeout=5)
-        # SIGKILL is asynchronous. Collect adopted native helpers before reporting cleanup.
-        finish = time.monotonic() + 5
-        while time.monotonic() < finish:
-            self._reap_group()
-            try:
-                os.killpg(self.process.pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(.05)
-        if self._log:
-            self._log.close()
+        try:
+            if os.name == 'nt':
+                self.send_signal(sig)
+                try:
+                    self.process.wait(timeout=max(0.1, self.shutdown_timeout))
+                except subprocess.TimeoutExpired:
+                    self.forced = True
+                    try:
+                        self.process.kill()
+                    except OSError:
+                        pass
+                    self.process.wait(timeout=5)
+                return
+            # The child has its own group; grandchildren must not survive a parent exit.
+            self.send_signal(sig)
+            deadline = time.monotonic() + self.shutdown_timeout
+            while True:
+                self.process.poll()
+                self._reap_group()
+                try:
+                    os.killpg(self.process.pid, 0)
+                except ProcessLookupError:
+                    break
+                if time.monotonic() >= deadline:
+                    self.forced = True
+                    self.send_signal(signal.SIGKILL)
+                    break
+                time.sleep(.05)
+            self.process.wait(timeout=5)
+            # SIGKILL is asynchronous. Collect adopted native helpers before reporting cleanup.
+            finish = time.monotonic() + 5
+            while time.monotonic() < finish:
+                self._reap_group()
+                try:
+                    os.killpg(self.process.pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(.05)
+        finally:
+            if self._log:
+                self._log.close()
 
     def _reap_group(self):
+        if os.name == 'nt':
+            return
         while True:
             try:
                 pid, status = os.waitpid(-self.process.pid, os.WNOHANG)

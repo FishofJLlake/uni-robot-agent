@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>uni-robot-agent · 监控与服务管理台</title>
+    <title>uni-robot-agent · 任务场景与监控管理台</title>
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -15,7 +15,8 @@
         >
         <nav class="nav-tabs" aria-label="Primary navigation">
           <a href="#monitor" id="nav-monitor" class="nav-tab active">运行监控</a>
-          <a href="#services" id="nav-services" class="nav-tab">服务管理与配置</a>
+          <a href="#scenarios" id="nav-scenarios" class="nav-tab" hidden>任务场景</a>
+          <a href="#services" id="nav-services" class="nav-tab">服务与全局配置</a>
         </nav>
       </div>
       <div class="top-actions">
@@ -35,6 +36,7 @@
         <div class="sys-item"><span>托管服务</span><b id="sys-svcs">—</b></div>
         <div class="sys-actions">
           <button id="runs-refresh" type="button">↻ 刷新运行列表</button>
+          <a href="#scenarios" id="sys-jump-scenarios" class="btn-link" hidden>任务场景 →</a>
           <a href="#services" id="sys-jump-services" class="btn-link">管理服务 →</a>
         </div>
       </div>
@@ -44,7 +46,7 @@
           <div>
             <div class="eyebrow">RUN COLLECTION</div>
             <h1>实验与任务监控总览</h1>
-            <p>实时跟踪运行状态、机器人遥测、图像观测、执行重叠与日志流。</p>
+            <p>跨场景、跨机器人实时跟踪运行状态、遥测、图像观测、执行重叠与日志流。</p>
           </div>
           <span id="collection-count" class="tag"></span>
         </div>
@@ -52,9 +54,13 @@
           <input
             id="search"
             type="search"
-            placeholder="筛选任务名称、模型或目录…"
+            placeholder="筛选任务名称、场景、模型或目录…"
             aria-label="Filter runs"
-          /><select id="status-filter" aria-label="Filter by status">
+          />
+          <select id="scenario-filter" aria-label="Filter by scenario">
+            <option value="all">全部场景</option>
+          </select>
+          <select id="status-filter" aria-label="Filter by status">
             <option value="all">全部状态</option>
             <option value="success">成功</option>
             <option value="failed">失败 / 异常</option>
@@ -64,17 +70,217 @@
         <div id="cards" class="cards"></div>
       </section>
 
+      <section id="scenarios-view" hidden>
+        <div id="scenarios-list-pane">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">SCENARIO WORKBENCH</div>
+              <h1>任务场景配置与运行工作台</h1>
+              <p>每个任务场景拥有独立的参数配置页（L3 模板 + L4 动态口令/目标）和专属监控视图；底层服务与模型参数在 L1/L2 统一维护。</p>
+            </div>
+            <div class="panel-controls">
+              <button id="sc-refresh" type="button">↻ 刷新场景</button>
+              <button id="sc-new-toggle" type="button" class="btn-primary">+ 新建任务场景</button>
+            </div>
+          </div>
+          <div id="sc-summary" class="metrics"></div>
+
+          <section id="scenario-create-panel" class="panel sc-create-panel" hidden>
+            <div class="panel-heading">
+              <div>
+                <span class="section-number">NEW</span>
+                <h2>新建任务场景</h2>
+              </div>
+              <button id="sc-new-cancel" type="button" class="compact-btn">取消</button>
+            </div>
+            <form id="sc-create-form" class="sc-create-form" novalidate>
+              <div class="cfg-grid">
+                <div class="cfg-field">
+                  <label>场景 ID (Slug) <span class="req">*</span></label>
+                  <input id="sc-new-id" type="text" placeholder="如 tabletop_sort_v1" required />
+                  <small>小写字母、数字、短横线或下划线</small>
+                </div>
+                <div class="cfg-field">
+                  <label>场景名称 <span class="req">*</span></label>
+                  <input id="sc-new-name" type="text" placeholder="如 桌面分拣抓取" required />
+                </div>
+                <div class="cfg-field">
+                  <label>机器人集成 (Integration) <span class="req">*</span></label>
+                  <select id="sc-new-integration"></select>
+                </div>
+                <div class="cfg-field">
+                  <label>工具能力组合 (Tool Profile) <span class="req">*</span></label>
+                  <select id="sc-new-profile"></select>
+                </div>
+              </div>
+              <div class="cfg-field" style="margin-top: 10px;">
+                <label>场景描述</label>
+                <input id="sc-new-desc" type="text" placeholder="简要描述该场景的目标与约束" />
+              </div>
+              <div class="cfg-toolbar" style="margin-top: 12px;">
+                <span id="sc-create-error" class="field-err"></span>
+                <div class="cfg-btns">
+                  <button type="submit" class="btn-primary">创建并进入配置</button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <div class="collection-tools">
+            <input id="sc-search" type="search" placeholder="筛选场景名称、ID、标签或目标物体…" aria-label="Filter scenarios" />
+            <select id="sc-integration-filter" aria-label="Filter scenarios by integration">
+              <option value="all">全部机器人集成</option>
+            </select>
+          </div>
+          <div id="scenario-cards" class="svc-cards"></div>
+        </div>
+
+        <div id="scenario-workbench" hidden>
+          <div class="page-heading">
+            <div class="task-heading">
+              <button id="sc-back" class="back" title="返回场景列表">←</button>
+              <div>
+                <div class="eyebrow" id="sc-wb-eyebrow">SCENARIO</div>
+                <h1 id="sc-wb-title">Loading…</h1>
+                <p id="sc-wb-desc"></p>
+                <div id="sc-wb-badges" class="tele-badges" style="margin-top: 8px; margin-bottom: 0;"></div>
+              </div>
+            </div>
+            <div id="sc-wb-tabs" class="sub-tabs">
+              <button type="button" data-sc-tab="config" class="active">参数配置与启动</button>
+              <button type="button" data-sc-tab="monitor">场景运行监控</button>
+            </div>
+          </div>
+
+          <div id="sc-pane-config">
+            <section class="panel sc-launch-panel">
+              <div class="panel-heading">
+                <div>
+                  <span class="section-number">L4</span>
+                  <h2>动态运行参数与启动</h2>
+                  <span class="subtle">每次启动可动态覆盖口令、检测目标或指向其他空闲机器人</span>
+                </div>
+                <div class="panel-controls">
+                  <button type="button" id="sc-validate-btn">校验配置 (Dry-Run)</button>
+                  <button type="button" id="sc-launch-btn" class="btn-primary">▶ 启动本次任务</button>
+                </div>
+              </div>
+              <div class="svc-inspector-body">
+                <div id="sc-busy-banner" class="notice warn" hidden></div>
+                <div class="sc-launch-grid">
+                  <div class="sc-launch-inputs">
+                    <div class="cfg-field">
+                      <label>本次任务口令 (Instruction)</label>
+                      <textarea id="sc-launch-instruction" rows="3" placeholder="留空则使用下方 L3 默认口令模板"></textarea>
+                    </div>
+                    <div class="cfg-grid" style="margin-top: 10px;">
+                      <div class="cfg-field">
+                        <label>动态检测目标（逗号分隔，可选）</label>
+                        <input id="sc-launch-targets" type="text" placeholder="如 red cup, blue bottle" />
+                      </div>
+                      <div class="cfg-field">
+                        <label>检测置信度阈值（可选）</label>
+                        <input id="sc-launch-min-score" type="number" min="0" max="1" step="0.05" placeholder="继承场景默认" />
+                      </div>
+                      <div class="cfg-field">
+                        <label>运行标签 (Run Label，可选)</label>
+                        <input id="sc-launch-label" type="text" placeholder="如 测试批次-A" />
+                      </div>
+                      <div class="cfg-field">
+                        <label>临时覆盖机器人 URL（多机并发）</label>
+                        <input id="sc-launch-env-url" type="text" placeholder="留空使用场景绑定地址" />
+                      </div>
+                      <div class="cfg-field">
+                        <label>临时最大回合数（可选）</label>
+                        <input id="sc-launch-max-turns" type="number" min="0" max="500" step="1" placeholder="继承场景默认" />
+                      </div>
+                      <div class="cfg-field">
+                        <label>临时超时 (s，可选)</label>
+                        <input id="sc-launch-timeout" type="number" min="0" max="86400" step="60" placeholder="继承场景默认" />
+                      </div>
+                    </div>
+                    <div class="cfg-field" style="margin-top: 10px;">
+                      <label>本次追加约束（可选）</label>
+                      <textarea id="sc-launch-constraints" rows="2" placeholder="留空则沿用场景默认约束"></textarea>
+                    </div>
+                  </div>
+                  <div class="sc-preflight-box">
+                    <div class="tele-card-title">启动前检查 (Preflight)</div>
+                    <div id="sc-preflight-list" class="preflight-list"></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel" style="margin-top: 18px;">
+              <div class="panel-heading">
+                <div>
+                  <span class="section-number">L3</span>
+                  <h2>场景模板参数配置</h2>
+                  <span id="sc-cfg-version" class="subtle"></span>
+                </div>
+                <div class="panel-controls">
+                  <button type="button" id="sc-duplicate-btn">复制场景</button>
+                  <button type="button" id="sc-delete-btn" class="btn-danger-outline">删除场景</button>
+                </div>
+              </div>
+              <div class="svc-inspector-body">
+                <div id="sc-config-form-container"></div>
+              </div>
+            </section>
+
+            <details id="sc-preview-details" class="panel activity-panel">
+              <summary>合成配置预览（L1 + L2 + L3 + L4 合并，已脱敏）与等效 CLI 命令 <span>↗</span></summary>
+              <div class="svc-inspector-body">
+                <div class="tele-card">
+                  <div class="panel-heading" style="padding: 0 0 8px; border: 0; background: none;">
+                    <div class="tele-card-title" style="margin: 0;">等效 CLI 命令</div>
+                    <button type="button" id="sc-copy-cli" class="compact-btn">复制命令</button>
+                  </div>
+                  <pre id="sc-cli-preview" class="cmd-pre">—</pre>
+                </div>
+                <div class="tele-card" style="margin-top: 12px;">
+                  <div class="tele-card-title">Resolved Session Config（无密钥）</div>
+                  <pre id="sc-resolved-preview" class="cmd-pre">—</pre>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div id="sc-pane-monitor-header" hidden>
+            <section class="panel sc-runs-strip">
+              <div class="panel-heading">
+                <div>
+                  <span class="section-number">RUNS</span>
+                  <h2>当前场景运行记录</h2>
+                  <span id="sc-runs-count" class="count">0</span>
+                </div>
+                <div class="panel-controls">
+                  <button type="button" id="sc-monitor-refresh" class="compact-btn">↻ 刷新</button>
+                  <button type="button" id="sc-monitor-new-run" class="btn-primary compact-btn">+ 发起新运行</button>
+                </div>
+              </div>
+              <div id="sc-runs-list" class="sc-runs-list"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
       <section id="detail" hidden>
         <div class="page-heading">
           <div class="task-heading">
             <button id="back" class="back" title="All runs">←</button>
             <div>
-              <div class="eyebrow" id="run-context">SINGLE RUN</div>
+              <div class="run-eyebrow-row">
+                <span class="eyebrow" id="run-context">SINGLE RUN</span>
+                <a id="run-scenario-badge" class="scenario-pill" hidden></a>
+              </div>
               <h1 id="task-title">Waiting for run</h1>
               <p id="instruction"></p>
             </div>
           </div>
           <div class="heading-status">
+            <button id="stop-run" type="button" class="btn-danger" hidden>■ 停止任务</button>
             <span id="run-status" class="status"></span
             ><span id="mode-label" class="subtle">LIVE VIEW</span>
           </div>
@@ -220,6 +426,13 @@
           <div id="run-logs" class="run-logs"></div>
         </section>
 
+        <details id="runner-log-panel" class="panel activity-panel" hidden>
+          <summary>进程启动日志 (runner.log) <button id="runner-log-refresh" type="button" class="compact-btn" style="margin-left: 10px;">刷新</button></summary>
+          <div class="svc-inspector-body">
+            <pre id="runner-log-output" class="svc-log-output">（暂无进程启动日志）</pre>
+          </div>
+        </details>
+
         <details class="panel activity-panel">
           <summary>Agent messages & run details <span>↗</span></summary>
           <div id="messages"></div>
@@ -236,14 +449,25 @@
       <section id="services-view" hidden>
         <div class="page-heading">
           <div>
-            <div class="eyebrow">SERVICE ORCHESTRATION</div>
-            <h1>服务启动、监控与参数配置</h1>
-            <p>统一管理轮式折叠双臂环境服务、SAM3 分割服务、VLA/Actor 策略服务及通用部署环境；参数修改持久化保存，重启生效。</p>
+            <div class="eyebrow">INFRASTRUCTURE & SERVICE ORCHESTRATION</div>
+            <h1>共性全局配置（L1）与托管服务管理（L2）</h1>
+            <p>将跨场景共用的模型/网关默认参数、机器人本体环境服务与共享推理服务分层管理；具体业务任务参数请前往“任务场景”配置。</p>
           </div>
           <div class="panel-controls">
             <button id="svc-refresh" type="button">↻ 刷新健康状态</button>
           </div>
         </div>
+
+        <details id="infra-config-panel" class="panel infra-panel" hidden open>
+          <summary>
+            <span><strong>L1 共性全局配置</strong> · 默认规划器、模型网关、密钥环境变量引用与上下文策略</span>
+            <span id="infra-key-badges" class="tele-badges" style="margin: 0 0 0 auto;"></span>
+          </summary>
+          <div class="svc-inspector-body">
+            <div id="infra-config-body"></div>
+          </div>
+        </details>
+
         <div id="svc-summary" class="metrics"></div>
         <div id="svc-cards" class="svc-cards"></div>
 

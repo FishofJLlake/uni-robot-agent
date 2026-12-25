@@ -21,13 +21,24 @@ import {
   onServicesTabActivated,
   onServicesTabDeactivated,
 } from "./services.js";
+import {
+  initScenariosController,
+  showScenarioList,
+  showScenarioWorkbench,
+  highlightScenarioRun,
+  loadScenarioDetail,
+} from "./scenarios.js";
 
 let runs = [],
   state = null,
   stream = null,
   currentId = null,
+  currentScenarioRoute = null,
+  activeManagedRunIds = new Set(),
   routeVersion = 0,
   servicesEnabled = false,
+  scenariosEnabled = false,
+  runsControlEnabled = false,
   playing = false;
 
 const ui = { follow: true, batchId: "", camera: "", frameId: null, time: null, playing: false };
@@ -76,11 +87,34 @@ function updateSystemStrip(sys) {
 
 function draw() {
   if (!state) return;
-  $("task-title").textContent = state.task;
+  $("task-title").textContent = state.run_label || state.task;
   $("instruction").textContent = state.instruction;
   $("instruction").title = state.instruction;
   $("run-context").textContent =
     `${state.integration || "RUN"} / ${state.model || "MODEL NOT RECORDED"}`;
+  const scBadge = $("run-scenario-badge");
+  if (scBadge) {
+    if (scenariosEnabled && state.scenario_id) {
+      scBadge.hidden = false;
+      scBadge.textContent = `场景：${state.scenario_name || state.scenario_id} ↗`;
+      scBadge.href = `#scenario/${encodeURIComponent(state.scenario_id)}/config`;
+    } else {
+      scBadge.hidden = true;
+    }
+  }
+  const stopBtn = $("stop-run");
+  if (stopBtn) {
+    const canStop =
+      runsControlEnabled &&
+      currentId &&
+      activeManagedRunIds.has(currentId) &&
+      live(state);
+    stopBtn.hidden = !canStop;
+  }
+  const runnerPanel = $("runner-log-panel");
+  if (runnerPanel) {
+    runnerPanel.hidden = !runsControlEnabled || !currentId;
+  }
   $("run-status").className = `status ${state.status}`;
   $("run-status").textContent = statusLabel(state.status);
   $("run-error").hidden = !state.error;
@@ -135,11 +169,31 @@ function stepBatch(direction) {
 
 function cards() {
   const query = $("search").value.toLowerCase(),
-    filter = $("status-filter").value;
+    filter = $("status-filter").value,
+    scenarioFilterEl = $("scenario-filter"),
+    scenarioFilter = scenarioFilterEl?.value || "all";
+  if (scenarioFilterEl) {
+    const scMap = new Map();
+    for (const r of runs) {
+      if (r.scenario_id) scMap.set(r.scenario_id, r.scenario_name || r.scenario_id);
+    }
+    const prev = scenarioFilterEl.value;
+    scenarioFilterEl.innerHTML =
+      '<option value="all">全部场景</option>' +
+      [...scMap.entries()]
+        .map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`)
+        .join("");
+    if ([...scenarioFilterEl.options].some((o) => o.value === prev)) {
+      scenarioFilterEl.value = prev;
+    }
+  }
   const shown = runs
     .filter((r) =>
-      `${r.task} ${r.model} ${r.directory}`.toLowerCase().includes(query),
+      `${r.task} ${r.scenario_name || ""} ${r.scenario_id || ""} ${r.model} ${r.directory}`
+        .toLowerCase()
+        .includes(query),
     )
+    .filter((r) => scenarioFilter === "all" || r.scenario_id === scenarioFilter)
     .filter(
       (r) =>
         filter === "all" ||
@@ -152,6 +206,7 @@ function cards() {
             "episode_timeout",
             "deployment_failed",
             "environment_failed",
+            "cancelled",
           ].includes(r.status)),
     );
   $("collection-count").textContent =
@@ -160,8 +215,8 @@ function cards() {
     $("cards").innerHTML = `<div class="empty empty-wide">
       <span class="empty-glyph">⌘</span>
       <strong>暂无运行记录</strong>
-      <span>${servicesEnabled ? '可前往“服务管理与配置”启动轮式折叠双臂环境服务，并运行一次任务后点击“刷新运行列表”。' : "所选目录尚未发现运行产物。"}</span>
-      ${servicesEnabled ? '<a href="#services" class="btn-primary empty-cta">前往服务管理与配置 →</a>' : ""}
+      <span>${scenariosEnabled ? '可前往“任务场景”配置并一键启动任务，或在“服务与全局配置”管理底层服务。' : servicesEnabled ? '可前往“服务与全局配置”启动环境服务，并运行一次任务后点击“刷新运行列表”。' : "所选目录尚未发现运行产物。"}</span>
+      ${scenariosEnabled ? '<a href="#scenarios" class="btn-primary empty-cta">前往任务场景工作台 →</a>' : servicesEnabled ? '<a href="#services" class="btn-primary empty-cta">前往服务管理与配置 →</a>' : ""}
     </div>`;
     return;
   }
@@ -169,48 +224,56 @@ function cards() {
     shown
       .map(
         (r) =>
-          `<a class="run-card ${esc(r.status)}" href="#run/${r.id}" aria-label="Open ${esc(r.task)}"><div class="card-image">${r.frame ? `<img src="${esc(r.frame.url)}" loading="lazy" alt="${esc(r.task)} last observation">` : '<span class="subtle">NO RECORDED FRAME</span>'}${statusHTML(r.status)}</div><div class="card-body"><h3>${esc(r.task)}</h3><p>${esc(r.integration || "Environment not recorded")} / ${esc(r.model || "Model not recorded")}</p><p title="${esc(r.directory)}">${esc(r.name)}</p><div class="card-stats"><span>${clock(elapsed(r))}</span><span>${r.steps ?? "—"} steps</span><span>Open console ↗</span></div></div></a>`,
+          `<a class="run-card ${esc(r.status)}" href="#run/${r.id}" aria-label="Open ${esc(r.task)}"><div class="card-image">${r.frame ? `<img src="${esc(r.frame.url)}" loading="lazy" alt="${esc(r.task)} last observation">` : '<span class="subtle">NO RECORDED FRAME</span>'}${statusHTML(r.status)}</div><div class="card-body">${r.scenario_name || r.scenario_id ? `<div class="card-scenario-tag">${esc(r.scenario_name || r.scenario_id)}</div>` : ""}<h3>${esc(r.run_label || r.task)}</h3><p>${esc(r.integration || "Environment not recorded")} / ${esc(r.model || "Model not recorded")}</p><p title="${esc(r.directory)}">${esc(r.name)}</p><div class="card-stats"><span>${clock(elapsed(r))}</span><span>${r.steps ?? "—"} steps</span><span>Open console ↗</span></div></div></a>`,
       )
       .join("") || '<div class="empty"><strong>没有匹配的运行记录</strong></div>';
 }
 
 function isServicesRoute() {
-  return location.hash === "#services" || (location.pathname === "/services" && !location.hash.startsWith("#run/") && location.hash !== "#monitor");
+  return location.hash === "#services" || (location.pathname === "/services" && !location.hash.startsWith("#run/") && !location.hash.startsWith("#scenario") && location.hash !== "#monitor");
 }
 
-async function route() {
-  const version = ++routeVersion;
-  if (stream) stream.close();
-  stream = null;
-  state = null;
-  $("loading").hidden = true;
-
-  if (servicesEnabled && isServicesRoute()) {
-    currentId = null;
-    $("overview").hidden = true;
-    $("detail").hidden = true;
-    $("services-view").hidden = false;
-    $("nav-monitor").classList.remove("active");
-    $("nav-services").classList.add("active");
-    $("brand-page").textContent = "services";
-    onServicesTabActivated();
-    return;
+function parseScenarioRoute() {
+  const wb = location.hash.match(/^#scenario\/([^/]+)(?:\/(config|monitor)(?:\/([a-f0-9]+))?)?$/);
+  if (wb) {
+    return {
+      mode: "workbench",
+      scenarioId: decodeURIComponent(wb[1]),
+      tab: wb[2] || "config",
+      runId: wb[3] || null,
+    };
   }
-
-  onServicesTabDeactivated();
-  $("services-view").hidden = true;
-  $("nav-monitor").classList.add("active");
-  $("nav-services").classList.remove("active");
-  $("brand-page").textContent = "observe";
-
-  const match = location.hash.match(/^#run\/([a-f0-9]+)$/);
-  currentId = match?.[1] ?? (runs.length === 1 && !servicesEnabled ? runs[0].id : null);
-  $("detail").hidden = !currentId;
-  $("overview").hidden = !!currentId;
-  if (!currentId) {
-    cards();
-    return;
+  if (
+    location.hash === "#scenarios" ||
+    (location.pathname === "/scenarios" && !location.hash.startsWith("#run/") && location.hash !== "#monitor" && location.hash !== "#services")
+  ) {
+    return { mode: "list" };
   }
+  return null;
+}
+
+async function refreshActiveManagedRuns() {
+  if (!runsControlEnabled) return;
+  try {
+    const res = await request("/api/active-runs");
+    activeManagedRunIds = new Set((res.active_runs || []).map((item) => item.run_id));
+  } catch {
+    /* ignore */
+  }
+}
+
+async function loadRunnerLog(runId) {
+  const output = $("runner-log-output");
+  if (!output || !runId || !runsControlEnabled) return;
+  try {
+    const data = await request(`/api/runs/${runId}/runner-log?tail=300`);
+    output.textContent = data.lines?.length ? data.lines.join("\n") : "（暂无进程启动日志）";
+  } catch {
+    output.textContent = "（无法读取进程启动日志）";
+  }
+}
+
+async function openRunStream(runId, version) {
   playing = false;
   $("play").textContent = "▶";
   ui.follow = true;
@@ -219,15 +282,15 @@ async function route() {
   ui.frameId = null;
   ui.time = null;
   ui.playing = false;
-  $("back").hidden = runs.length === 1 && !servicesEnabled;
   try {
-    const data = await request(`/api/runs/${currentId}`);
+    const data = await request(`/api/runs/${runId}`);
     if (version !== routeVersion) return;
     state = data;
     draw();
     reveal(document.querySelector(".workspace"));
+    loadRunnerLog(runId);
     connection("Connected", true);
-    stream = new EventSource(`/api/runs/${currentId}/events`);
+    stream = new EventSource(`/api/runs/${runId}/events`);
     stream.addEventListener("state", (event) => {
       if (version !== routeVersion) return;
       state = JSON.parse(event.data);
@@ -248,10 +311,109 @@ async function route() {
   }
 }
 
+async function route() {
+  const version = ++routeVersion;
+  if (stream) stream.close();
+  stream = null;
+  state = null;
+  currentScenarioRoute = null;
+  $("loading").hidden = true;
+
+  const setActiveNav = (active) => {
+    $("nav-monitor").classList.toggle("active", active === "monitor");
+    $("nav-scenarios")?.classList.toggle("active", active === "scenarios");
+    $("nav-services").classList.toggle("active", active === "services");
+  };
+
+  if (servicesEnabled && isServicesRoute()) {
+    currentId = null;
+    $("overview").hidden = true;
+    $("detail").hidden = true;
+    $("scenarios-view").hidden = true;
+    $("services-view").hidden = false;
+    setActiveNav("services");
+    $("brand-page").textContent = "services";
+    onServicesTabActivated();
+    return;
+  }
+
+  onServicesTabDeactivated();
+  $("services-view").hidden = true;
+
+  const scRoute = scenariosEnabled ? parseScenarioRoute() : null;
+  if (scRoute) {
+    currentScenarioRoute = scRoute;
+    $("overview").hidden = true;
+    $("scenarios-view").hidden = false;
+    setActiveNav("scenarios");
+    $("brand-page").textContent = "scenarios";
+    if (scRoute.mode === "list") {
+      currentId = null;
+      $("detail").hidden = true;
+      await showScenarioList();
+      return;
+    }
+    await refreshActiveManagedRuns();
+    const res = await showScenarioWorkbench(scRoute.scenarioId, scRoute.tab, scRoute.runId);
+    if (version !== routeVersion) return;
+    if (scRoute.tab === "monitor" && res?.chosenRunId) {
+      currentId = res.chosenRunId;
+      $("detail").hidden = false;
+      $("back").hidden = true;
+      highlightScenarioRun(currentId);
+      await openRunStream(currentId, version);
+    } else {
+      currentId = null;
+      $("detail").hidden = true;
+    }
+    return;
+  }
+
+  $("scenarios-view").hidden = true;
+  setActiveNav("monitor");
+  $("brand-page").textContent = "observe";
+
+  const match = location.hash.match(/^#run\/([a-f0-9]+)$/);
+  currentId = match?.[1] ?? (runs.length === 1 && !servicesEnabled ? runs[0].id : null);
+  $("detail").hidden = !currentId;
+  $("overview").hidden = !!currentId;
+  if (!currentId) {
+    cards();
+    return;
+  }
+  await refreshActiveManagedRuns();
+  $("back").hidden = runs.length === 1 && !servicesEnabled;
+  await openRunStream(currentId, version);
+}
+
 $("search").addEventListener("input", cards);
+$("scenario-filter")?.addEventListener("change", cards);
 $("status-filter").addEventListener("change", cards);
 $("back").addEventListener("click", () => {
   location.hash = "#monitor";
+});
+$("stop-run")?.addEventListener("click", async () => {
+  if (!currentId || !runsControlEnabled) return;
+  if (!window.confirm("确定要发送停止信号终止当前运行任务吗？")) return;
+  try {
+    $("stop-run").disabled = true;
+    await request(`/api/runs/${currentId}/stop`, { method: "POST" });
+    showToast("已发送停止信号，正在收尾当前任务", "success");
+    await refreshActiveManagedRuns();
+    if (currentScenarioRoute?.mode === "workbench") {
+      await loadScenarioDetail(currentScenarioRoute.scenarioId, true);
+    }
+    draw();
+  } catch (err) {
+    showToast(`停止任务失败：${err.message}`, "error");
+  } finally {
+    if ($("stop-run")) $("stop-run").disabled = false;
+  }
+});
+$("runner-log-refresh")?.addEventListener("click", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  if (currentId) loadRunnerLog(currentId);
 });
 $("runs-refresh")?.addEventListener("click", async () => {
   try {
@@ -389,7 +551,7 @@ setInterval(() => {
   }
 }, 1000);
 setInterval(async () => {
-  if (!currentId && !isServicesRoute()) {
+  if (!currentId && !isServicesRoute() && !currentScenarioRoute) {
     try {
       const updated = await request("/api/runs");
       if (JSON.stringify(updated) !== JSON.stringify(runs)) {
@@ -400,15 +562,28 @@ setInterval(async () => {
     } catch {
       connection("Reconnecting");
     }
+  } else if (runsControlEnabled && currentId) {
+    await refreshActiveManagedRuns();
+    if ($("runner-log-panel")?.open) {
+      loadRunnerLog(currentId);
+    }
   }
 }, 5000);
 
 try {
   const caps = await request("/api/capabilities").catch(() => ({ services_enabled: false }));
   servicesEnabled = Boolean(caps.services_enabled);
+  scenariosEnabled = Boolean(caps.scenarios_enabled);
+  runsControlEnabled = Boolean(caps.runs_control_enabled);
   $("nav-services").hidden = !servicesEnabled;
   $("sys-jump-services").hidden = !servicesEnabled;
-  $("host-mode").textContent = servicesEnabled ? "MONITOR · SERVICE CONTROL" : "LOCAL · READ ONLY";
+  if ($("nav-scenarios")) $("nav-scenarios").hidden = !scenariosEnabled;
+  if ($("sys-jump-scenarios")) $("sys-jump-scenarios").hidden = !scenariosEnabled;
+  $("host-mode").textContent = scenariosEnabled
+    ? "SCENARIO · MONITOR · SERVICES"
+    : servicesEnabled
+      ? "MONITOR · SERVICE CONTROL"
+      : "LOCAL · READ ONLY";
   runs = await request("/api/runs");
   if (servicesEnabled) {
     initServicesController({
@@ -416,6 +591,24 @@ try {
       onSystemUpdate: (sys) => updateSystemStrip(sys),
     });
     startServicesWatch();
+  }
+  if (scenariosEnabled) {
+    initScenariosController({
+      onToast: showToast,
+      onNavigate: (hash) => {
+        if (location.hash === hash) route();
+        else location.hash = hash;
+      },
+      onSelectScenarioRun: () => {},
+      onRunsChanged: async () => {
+        await refreshActiveManagedRuns();
+        try {
+          runs = await request("/api/runs");
+        } catch {
+          /* ignore */
+        }
+      },
+    });
   }
   connection("Connected", true);
   await route();

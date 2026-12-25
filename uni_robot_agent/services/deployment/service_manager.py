@@ -141,6 +141,7 @@ class ServiceDefinition:
     build_command: Callable[[_StrictConfig], list[str]]
     health_path: str = "/info"
     startup_check: Callable[[_StrictConfig], None] | None = None
+    layer: Literal["robot_env", "shared_service"] = "robot_env"
 
 
 def _build_wfda_cmd(cfg: _StrictConfig) -> list[str]:
@@ -290,14 +291,15 @@ SERVICE_DEFINITIONS: tuple[ServiceDefinition, ...] = (
         description="Company wheeled folding dual-arm EnvironmentService (devices-2). Supports mock testing and ROS 2/SDK bridge stubs.",
         config_model=WheeledFoldingEnvConfig,
         build_command=_build_wfda_cmd,
+        layer="robot_env",
         fields=(
             FieldSchema("host", "监听地址 (Host)", "网络与端口", "text", "Use 0.0.0.0 for LAN access", required=True),
             FieldSchema("port", "服务端口 (Port)", "网络与端口", "number", "HTTP listening port", required=True, min=1, max=65535, step=1),
             FieldSchema("bridge_mode", "通信桥接模式", "机器人与协议", "select", "mock runs locally; ros2/sdk require hardware drivers", required=True, choices=("mock", "ros2", "sdk")),
             FieldSchema("robot_id", "机器人标识 (Robot ID)", "机器人与协议", "text", "Expected physical or mock robot ID", required=True),
             FieldSchema("effector_type", "末端执行器类型", "机器人与协议", "select", "Parallel gripper or dexterous hand placeholder", required=True, choices=("gripper", "dex_hand")),
-            FieldSchema("task", "默认任务描述", "机器人与协议", "text", "Task text reported in /info"),
-            FieldSchema("run_id", "指定 Run ID（可选）", "机器人与协议", "text", "Leave empty to auto-generate"),
+            FieldSchema("task", "默认任务描述（回退值）", "机器人与协议", "text", "Fallback task text in /info; can be dynamically overridden per scenario run without restarting"),
+            FieldSchema("run_id", "默认 Run ID（可选）", "机器人与协议", "text", "Optional default env Run ID; leave empty to auto-generate (scenario runs generate their own run IDs)"),
             FieldSchema("enable_depth", "启用深度图", "感知与限位", "boolean", "Publish paired depth maps alongside RGB"),
             FieldSchema("enable_calibration", "启用相机标定矩阵", "感知与限位", "boolean", "Publish intrinsic_K and extrinsics in snapshots"),
             FieldSchema("max_vx_m_s", "最大线速度 (m/s)", "感知与限位", "number", "Chassis forward/backward limit", min=0.05, max=5.0, step=0.05),
@@ -316,6 +318,7 @@ SERVICE_DEFINITIONS: tuple[ServiceDefinition, ...] = (
         config_model=PerceptionSam3Config,
         build_command=_build_sam3_cmd,
         startup_check=_check_sam3_start,
+        layer="shared_service",
         fields=(
             FieldSchema("host", "监听地址 (Host)", "网络与端口", "text", "Use 0.0.0.0 for LAN access", required=True),
             FieldSchema("port", "服务端口 (Port)", "网络与端口", "number", "HTTP listening port", required=True, min=1, max=65535, step=1),
@@ -335,6 +338,7 @@ SERVICE_DEFINITIONS: tuple[ServiceDefinition, ...] = (
         config_model=ActorServiceConfig,
         build_command=_build_actor_cmd,
         startup_check=_check_actor_start,
+        layer="shared_service",
         fields=(
             FieldSchema("host", "监听地址 (Host)", "网络与端口", "text", "Use 0.0.0.0 for LAN access", required=True),
             FieldSchema("port", "服务端口 (Port)", "网络与端口", "number", "HTTP listening port", required=True, min=1, max=65535, step=1),
@@ -357,6 +361,7 @@ SERVICE_DEFINITIONS: tuple[ServiceDefinition, ...] = (
         description="Launch any integration with a deployment recipe via `uni-robot-agent deploy env`.",
         config_model=DeploymentEnvConfig,
         build_command=_build_deploy_env_cmd,
+        layer="robot_env",
         fields=(
             FieldSchema("integration", "集成名称", "部署目标", "text", "e.g. wheeled_folding_dual_arm, robodojo, robouse", required=True),
             FieldSchema("task", "任务名称（可选）", "部署目标", "text", "Optional task identifier"),
@@ -550,6 +555,7 @@ class ServiceManager:
             "id": entry.definition.service_id,
             "title": entry.definition.title,
             "category": entry.definition.category,
+            "layer": entry.definition.layer,
             "description": entry.definition.description,
             "status": entry.status,
             "pid": pid,
@@ -786,6 +792,58 @@ class ServiceManager:
                 gpus = []
         self._gpu_cache = (now, gpus)
         return gpus
+
+    def robot_service_targets(self) -> list[dict[str, Any]]:
+        """Return managed robot-environment service descriptors for scenario binding."""
+        with self._lock:
+            targets: list[dict[str, Any]] = []
+            for entry in self._entries.values():
+                if entry.definition.layer != "robot_env":
+                    continue
+                self._refresh_process_state(entry)
+                cfg = entry.config
+                if isinstance(cfg, WheeledFoldingEnvConfig):
+                    integration = "wheeled_folding_dual_arm"
+                    robot_id = cfg.robot_id
+                elif isinstance(cfg, DeploymentEnvConfig):
+                    integration = cfg.integration
+                    robot_id = ""
+                else:
+                    integration = ""
+                    robot_id = ""
+                targets.append(
+                    {
+                        "service_id": entry.definition.service_id,
+                        "title": entry.definition.title,
+                        "integration": integration,
+                        "robot_id": robot_id,
+                        "endpoint_url": self._access_url(cfg),
+                        "local_url": self._probe_url(cfg, "").rstrip("/"),
+                        "status": entry.status,
+                        "healthy": bool(entry.health.get("healthy")),
+                    }
+                )
+            return targets
+
+    def shared_service_endpoints(self) -> dict[str, dict[str, Any]]:
+        """Return managed shared inference service descriptors (SAM3 and Actor)."""
+        mapping = {"sam3": "perception_sam3", "actor": "actor_service"}
+        with self._lock:
+            endpoints: dict[str, dict[str, Any]] = {}
+            for key, service_id in mapping.items():
+                entry = self._entries.get(service_id)
+                if entry is None:
+                    continue
+                self._refresh_process_state(entry)
+                endpoints[key] = {
+                    "service_id": entry.definition.service_id,
+                    "title": entry.definition.title,
+                    "endpoint_url": self._access_url(entry.config),
+                    "local_url": self._probe_url(entry.config, "").rstrip("/"),
+                    "status": entry.status,
+                    "healthy": bool(entry.health.get("healthy")),
+                }
+            return endpoints
 
     def shutdown_all(self) -> None:
         with self._lock:
